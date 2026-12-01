@@ -84,7 +84,7 @@ class CategoryServiceTest {
                     .extracting("code").isEqualTo(CATEGORY_NAME_DUPLICATE);
 
             verifyNoInteractions(categoryMapper);
-            verify(categoryRepository, never()).save(any());
+            verify(categoryRepository, never()).saveAndFlush(any());
         }
 
         @Test
@@ -112,7 +112,7 @@ class CategoryServiceTest {
                     .extracting("code").isEqualTo(CATEGORY_NAME_BLANK);
 
             verifyNoInteractions(categoryMapper);
-            verify(categoryRepository, never()).save(any());
+            verify(categoryRepository, never()).saveAndFlush(any());
         }
     }
 
@@ -175,7 +175,7 @@ class CategoryServiceTest {
             when(categoryRepository.searchActive("Elect", pageable)).thenReturn(page);
             when(categoryMapper.toResponseDto(entity)).thenReturn(response);
 
-            Page<CategoryResponse> result = categoryService.getAll("Elect", pageable);
+            Page<CategoryResponse> result = categoryService.getAll("  Elect  ", pageable);
 
             assertThat(result.getContent()).containsExactly(response);
             verify(categoryRepository).searchActive("Elect", pageable);
@@ -251,7 +251,7 @@ class CategoryServiceTest {
                     .isInstanceOf(BusinessException.class)
                     .extracting("code").isEqualTo(CATEGORY_NAME_DUPLICATE);
 
-            verify(categoryRepository, never()).save(any());
+            verify(categoryRepository, never()).saveAndFlush(any());
         }
 
         @Test
@@ -263,7 +263,7 @@ class CategoryServiceTest {
                     .isInstanceOf(BusinessException.class)
                     .extracting("code").isEqualTo(CATEGORY_NAME_BLANK);
 
-            verify(categoryRepository, never()).save(any());
+            verify(categoryRepository, never()).saveAndFlush(any());
         }
 
         @Test
@@ -275,7 +275,7 @@ class CategoryServiceTest {
                     .isInstanceOf(BusinessException.class)
                     .extracting("code").isEqualTo(CATEGORY_ALREADY_DELETED);
 
-            verify(categoryRepository, never()).save(any());
+            verify(categoryRepository, never()).saveAndFlush(any());
         }
 
         @Test
@@ -288,6 +288,17 @@ class CategoryServiceTest {
             assertThatThrownBy(() -> categoryService.update(1L, new CategoryRequest("Products", null)))
                     .isInstanceOf(BusinessException.class)
                     .extracting("code").isEqualTo(CATEGORY_NAME_DUPLICATE);
+        }
+
+        @Test
+        void shouldThrowWhenNotFound() {
+            when(categoryRepository.findById(99L)).thenReturn(Optional.empty());
+
+            assertThatThrownBy(() -> categoryService.update(99L, new CategoryRequest("Products", "Desc")))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting("code").isEqualTo(CATEGORY_NOT_FOUND);
+
+            verify(categoryRepository, never()).saveAndFlush(any());
         }
     }
 
@@ -351,7 +362,7 @@ class CategoryServiceTest {
                     .isInstanceOf(BusinessException.class)
                     .extracting("code").isEqualTo(CATEGORY_NAME_DUPLICATE);
 
-            verify(categoryRepository, never()).save(any());
+            verify(categoryRepository, never()).saveAndFlush(any());
         }
 
         @Test
@@ -363,7 +374,7 @@ class CategoryServiceTest {
                     .isInstanceOf(BusinessException.class)
                     .extracting("code").isEqualTo(CATEGORY_ALREADY_DELETED);
 
-            verify(categoryRepository, never()).save(any());
+            verify(categoryRepository, never()).saveAndFlush(any());
         }
 
         @Test
@@ -377,6 +388,17 @@ class CategoryServiceTest {
                     .isInstanceOf(BusinessException.class)
                     .extracting("code").isEqualTo(CATEGORY_NAME_DUPLICATE);
         }
+
+        @Test
+        void shouldThrowWhenNotFound() {
+            when(categoryRepository.findById(99L)).thenReturn(Optional.empty());
+
+            assertThatThrownBy(() -> categoryService.patch(99L, new CategoryPatchRequest("Products", null)))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting("code").isEqualTo(CATEGORY_NOT_FOUND);
+
+            verify(categoryRepository, never()).saveAndFlush(any());
+        }
     }
 
     @Nested
@@ -386,7 +408,6 @@ class CategoryServiceTest {
         void shouldSoftDelete() {
             Category entity = activeCategory(1L, "Electronics", null);
             when(categoryRepository.findById(1L)).thenReturn(Optional.of(entity));
-            when(categoryRepository.save(entity)).thenReturn(entity);
 
             categoryService.delete(1L);
 
