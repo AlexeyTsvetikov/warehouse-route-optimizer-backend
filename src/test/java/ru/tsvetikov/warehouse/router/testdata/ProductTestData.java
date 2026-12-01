@@ -1,7 +1,7 @@
 package ru.tsvetikov.warehouse.router.testdata;
 
-import ru.tsvetikov.warehouse.router.model.db.entity.Category;
-import ru.tsvetikov.warehouse.router.model.db.entity.Product;
+import ru.tsvetikov.warehouse.router.model.entity.Category;
+import ru.tsvetikov.warehouse.router.model.entity.Product;
 import ru.tsvetikov.warehouse.router.model.dto.request.ProductRequest;
 import ru.tsvetikov.warehouse.router.model.dto.response.ProductResponse;
 

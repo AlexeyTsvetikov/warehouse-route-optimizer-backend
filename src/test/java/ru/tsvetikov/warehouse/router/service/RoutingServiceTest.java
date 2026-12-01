@@ -5,7 +5,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import ru.tsvetikov.warehouse.router.model.db.entity.Location;
+import ru.tsvetikov.warehouse.router.model.entity.Location;
 import ru.tsvetikov.warehouse.router.model.dto.response.RouteResponse;
 import ru.tsvetikov.warehouse.router.model.dto.response.WarehouseTaskResponse;
 import ru.tsvetikov.warehouse.router.testdata.LocationTestData;

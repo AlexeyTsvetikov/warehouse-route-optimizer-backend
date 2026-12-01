@@ -1,6 +1,6 @@
 package ru.tsvetikov.warehouse.router.testdata;
 
-import ru.tsvetikov.warehouse.router.model.db.entity.Stock;
+import ru.tsvetikov.warehouse.router.model.entity.Stock;
 import ru.tsvetikov.warehouse.router.model.dto.response.StockResponse;
 
 import java.time.Instant;

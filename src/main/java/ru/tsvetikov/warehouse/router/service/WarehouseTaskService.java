@@ -11,13 +11,13 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import ru.tsvetikov.warehouse.router.event.TaskCompletedEvent;
 import ru.tsvetikov.warehouse.router.exception.AppException;
-import ru.tsvetikov.warehouse.router.model.db.entity.*;
-import ru.tsvetikov.warehouse.router.model.db.repository.*;
 import ru.tsvetikov.warehouse.router.model.dto.request.WarehouseTaskRequest;
 import ru.tsvetikov.warehouse.router.model.dto.response.WarehouseTaskResponse;
+import ru.tsvetikov.warehouse.router.model.entity.*;
 import ru.tsvetikov.warehouse.router.model.enums.WarehouseTaskStatus;
 import ru.tsvetikov.warehouse.router.model.enums.WarehouseTaskType;
 import ru.tsvetikov.warehouse.router.model.mapper.WarehouseTaskMapper;
+import ru.tsvetikov.warehouse.router.model.repository.WarehouseTaskRepository;
 import ru.tsvetikov.warehouse.router.utils.PaginationUtils;
 
 import java.time.LocalDateTime;

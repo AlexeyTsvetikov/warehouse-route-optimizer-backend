@@ -1,7 +1,7 @@
 package ru.tsvetikov.warehouse.router.model.mapper;
 
 import org.mapstruct.*;
-import ru.tsvetikov.warehouse.router.model.db.entity.Location;
+import ru.tsvetikov.warehouse.router.model.entity.Location;
 import ru.tsvetikov.warehouse.router.model.dto.request.LocationRequest;
 import ru.tsvetikov.warehouse.router.model.dto.response.LocationResponse;
 

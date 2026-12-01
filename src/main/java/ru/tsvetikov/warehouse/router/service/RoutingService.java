@@ -3,7 +3,7 @@ package ru.tsvetikov.warehouse.router.service;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
-import ru.tsvetikov.warehouse.router.model.db.entity.Location;
+import ru.tsvetikov.warehouse.router.model.entity.Location;
 import ru.tsvetikov.warehouse.router.model.dto.response.RouteResponse;
 import ru.tsvetikov.warehouse.router.model.dto.response.WarehouseTaskResponse;
 

@@ -2,82 +2,90 @@ package ru.tsvetikov.warehouse.router.service;
 
 
 import lombok.RequiredArgsConstructor;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
-import org.springframework.data.domain.Sort;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import ru.tsvetikov.warehouse.router.exception.AppException;
-import ru.tsvetikov.warehouse.router.model.db.entity.Category;
-import ru.tsvetikov.warehouse.router.model.db.repository.CategoryRepository;
+import ru.tsvetikov.warehouse.router.exception.BusinessException;
+import ru.tsvetikov.warehouse.router.model.dto.request.CategoryPatchRequest;
 import ru.tsvetikov.warehouse.router.model.dto.request.CategoryRequest;
+import ru.tsvetikov.warehouse.router.model.entity.Category;
+import ru.tsvetikov.warehouse.router.model.repository.CategoryRepository;
 import ru.tsvetikov.warehouse.router.model.dto.response.CategoryResponse;
 import ru.tsvetikov.warehouse.router.model.mapper.CategoryMapper;
-import ru.tsvetikov.warehouse.router.utils.PaginationUtils;
 
+import static ru.tsvetikov.warehouse.router.exception.ErrorCode.*;
 
 @Service
 @RequiredArgsConstructor
 public class CategoryService {
+
     private final CategoryRepository categoryRepository;
     private final CategoryMapper categoryMapper;
 
     @Transactional
     public CategoryResponse create(CategoryRequest request) {
-        String formattedName = formatName(request.name());
-        checkNameUniqueness(formattedName);
+        String name = normalizeName(request.name());
+        checkNameUniqueness(name);
 
         Category category = categoryMapper.toEntity(request);
-        category.setName(formattedName);
+        category.setName(name);
 
-        Category savedCategory = categoryRepository.save(category);
-        return categoryMapper.toResponseDto(savedCategory);
+        return saveOrThrowDuplicate(category, name);
     }
 
     @Transactional(readOnly = true)
     public CategoryResponse getById(Long id) {
-        Category category = findCategoryOrThrow(id);
+        Category category = categoryRepository.findByIdAndIsActiveTrue(id)
+                .orElseThrow(() -> new BusinessException(CATEGORY_NOT_FOUND,
+                        String.format("Category with id %d not found", id)));
         return categoryMapper.toResponseDto(category);
     }
 
     @Transactional(readOnly = true)
-    public Page<CategoryResponse> getAll(Integer page, Integer perPage,
-                                         String sort, Sort.Direction order) {
-        Pageable pageRequest = PaginationUtils.getPageRequest(page, perPage, sort, order);
-
-        return categoryRepository.findAllByIsActiveTrue(pageRequest)
-                .map(categoryMapper::toResponseDto);
-    }
-
-    @Transactional(readOnly = true)
-    public Page<CategoryResponse> search(String query, int page, int size, String sort, Sort.Direction order) {
-        Pageable pageable = PaginationUtils.getPageRequest(page, size, sort, order);
-        Page<Category> categories = categoryRepository.searchActive(query, pageable);
-        return categories.map(categoryMapper::toResponseDto);
+    public Page<CategoryResponse> getAll(String query, Pageable pageable) {
+        Page<Category> page = (query == null || query.isBlank())
+                ? categoryRepository.findAllByIsActiveTrue(pageable)
+                : categoryRepository.searchActive(query.trim(), pageable);
+        return page.map(categoryMapper::toResponseDto);
     }
 
     @Transactional(readOnly = true)
     public Category getCategoryEntityByCategoryName(String categoryName) {
-        return categoryRepository.findByNameIgnoreCase(categoryName)
-                .orElseThrow(() -> new AppException(
-                        String.format("Category with name '%s' not found", categoryName), HttpStatus.NOT_FOUND));
+        return categoryRepository.findByNameIgnoreCaseAndIsActiveTrue(categoryName)
+                .orElseThrow(() -> new BusinessException(CATEGORY_NOT_FOUND,
+                        String.format("Category with name '%s' not found", categoryName)));
     }
 
     @Transactional
     public CategoryResponse update(Long id, CategoryRequest request) {
-        Category category = findCategoryOrThrow(id);
+        Category category = findActiveCategoryOrThrow(id);
+        String name = normalizeName(request.name());
 
-        if (request.name() != null && !request.name().equalsIgnoreCase(category.getName())) {
-            String formattedName = formatName(request.name());
-            checkNameUniqueness(formattedName);
-            category.setName(formattedName);
+        if (!name.equals(category.getName())) {
+            checkNameUniquenessForUpdate(name, id);
+            category.setName(name);
         }
+        category.setDescription(request.description());
 
-        categoryMapper.updateEntityFromDto(request, category);
+        return saveOrThrowDuplicate(category, name);
+    }
 
-        Category updatedCategory = categoryRepository.save(category);
-        return categoryMapper.toResponseDto(updatedCategory);
+    @Transactional
+    public CategoryResponse patch(Long id, CategoryPatchRequest request) {
+        Category category = findActiveCategoryOrThrow(id);
+
+        if (request.name() != null) {
+            String name = normalizeName(request.name());
+            if (!name.equals(category.getName())) {
+                checkNameUniquenessForUpdate(name, id);
+                category.setName(name);
+            }
+        }
+        categoryMapper.updateEntityFromPatch(request, category);
+
+        return saveOrThrowDuplicate(category, category.getName());
     }
 
     @Transactional
@@ -85,7 +93,8 @@ public class CategoryService {
         Category category = findCategoryOrThrow(id);
 
         if (!category.getIsActive()) {
-            throw new AppException("Category is already deleted", HttpStatus.CONFLICT);
+            throw new BusinessException(CATEGORY_ALREADY_DELETED,
+                    String.format("Category with id %d is already deleted", id));
         }
 
         category.setIsActive(false);
@@ -97,30 +106,58 @@ public class CategoryService {
         Category category = findCategoryOrThrow(id);
 
         if (category.getIsActive()) {
-            throw new AppException("Category is already active", HttpStatus.CONFLICT);
+            throw new BusinessException(CATEGORY_ALREADY_ACTIVE,
+                    String.format("Category with id %d is already active", id));
         }
 
         category.setIsActive(true);
-        categoryRepository.save(category);
-        return categoryMapper.toResponseDto(category);
+        return categoryMapper.toResponseDto(categoryRepository.save(category));
     }
 
     private Category findCategoryOrThrow(Long id) {
         return categoryRepository.findById(id)
-                .orElseThrow(() -> new AppException(
-                        String.format("Category with id: %s not found", id), HttpStatus.NOT_FOUND));
+                .orElseThrow(() -> new BusinessException(CATEGORY_NOT_FOUND,
+                        String.format("Category with id %d not found", id)));
     }
 
-    private String formatName(String name) {
-        if (name == null || name.isBlank()) {
-            throw new AppException("Name must not be blank", HttpStatus.BAD_REQUEST);
+    private Category findActiveCategoryOrThrow(Long id) {
+        Category category = findCategoryOrThrow(id);
+        if (!category.getIsActive()) {
+            throw new BusinessException(CATEGORY_ALREADY_DELETED,
+                    String.format("Category with id %d is deleted. Use activate to restore it.", id));
         }
-        return name.substring(0, 1).toUpperCase() + name.substring(1).toLowerCase();
+        return category;
+    }
+
+    private CategoryResponse saveOrThrowDuplicate(Category category, String nameForMessage) {
+        Category saved;
+        try {
+            saved = categoryRepository.saveAndFlush(category);
+        } catch (DataIntegrityViolationException e) {
+            throw new BusinessException(CATEGORY_NAME_DUPLICATE,
+                    String.format("Category with name '%s' already exists", nameForMessage));
+        }
+        return categoryMapper.toResponseDto(saved);
+    }
+
+    private String normalizeName(String name) {
+        if (name == null || name.isBlank()) {
+            throw new BusinessException(CATEGORY_NAME_BLANK);
+        }
+        return name.trim();
     }
 
     private void checkNameUniqueness(String name) {
         if (categoryRepository.existsByNameIgnoreCase(name)) {
-            throw new AppException("Category with name already exists", HttpStatus.CONFLICT);
+            throw new BusinessException(CATEGORY_NAME_DUPLICATE,
+                    String.format("Category with name '%s' already exists", name));
+        }
+    }
+
+    private void checkNameUniquenessForUpdate(String name, Long id) {
+        if (categoryRepository.existsByNameIgnoreCaseAndIdNot(name, id)) {
+            throw new BusinessException(CATEGORY_NAME_DUPLICATE,
+                    String.format("Category with name '%s' already exists", name));
         }
     }
 }

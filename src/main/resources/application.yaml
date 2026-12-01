@@ -27,3 +27,6 @@ spring:
       enabled: true
     livereload:
       enabled: true
+logging:
+  level:
+    org.springframework.security: WARN

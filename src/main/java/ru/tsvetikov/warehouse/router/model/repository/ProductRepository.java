@@ -1,4 +1,4 @@
-package ru.tsvetikov.warehouse.router.model.db.repository;
+package ru.tsvetikov.warehouse.router.model.repository;
 
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -8,7 +8,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.lang.NonNull;
 import org.springframework.stereotype.Repository;
-import ru.tsvetikov.warehouse.router.model.db.entity.Product;
+import ru.tsvetikov.warehouse.router.model.entity.Product;
 
 import java.util.Optional;
 

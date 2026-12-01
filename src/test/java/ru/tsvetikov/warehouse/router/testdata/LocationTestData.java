@@ -1,6 +1,6 @@
 package ru.tsvetikov.warehouse.router.testdata;
 
-import ru.tsvetikov.warehouse.router.model.db.entity.Location;
+import ru.tsvetikov.warehouse.router.model.entity.Location;
 import ru.tsvetikov.warehouse.router.model.dto.request.LocationRequest;
 import ru.tsvetikov.warehouse.router.model.dto.response.LocationResponse;
 import ru.tsvetikov.warehouse.router.model.enums.LocationType;

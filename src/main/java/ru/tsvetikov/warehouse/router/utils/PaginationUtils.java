@@ -6,7 +6,7 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 
-
+/** Legacy — удалить класс после миграции всех сервисов на PageRequestFactory. */
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 public class PaginationUtils {
     public static Pageable getPageRequest(Integer page, Integer perPage, String sort, Sort.Direction order) {

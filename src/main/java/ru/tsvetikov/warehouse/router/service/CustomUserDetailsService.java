@@ -5,8 +5,8 @@ import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.stereotype.Service;
-import ru.tsvetikov.warehouse.router.model.db.entity.User;
-import ru.tsvetikov.warehouse.router.model.db.repository.UserRepository;
+import ru.tsvetikov.warehouse.router.model.entity.User;
+import ru.tsvetikov.warehouse.router.model.repository.UserRepository;
 
 @Service
 @RequiredArgsConstructor

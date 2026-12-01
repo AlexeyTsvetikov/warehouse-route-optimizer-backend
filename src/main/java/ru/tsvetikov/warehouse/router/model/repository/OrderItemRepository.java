@@ -1,13 +1,13 @@
-package ru.tsvetikov.warehouse.router.model.db.repository;
+package ru.tsvetikov.warehouse.router.model.repository;
 
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.stereotype.Repository;
-import ru.tsvetikov.warehouse.router.model.db.entity.Order;
-import ru.tsvetikov.warehouse.router.model.db.entity.OrderItem;
-import ru.tsvetikov.warehouse.router.model.db.entity.Product;
+import ru.tsvetikov.warehouse.router.model.entity.Order;
+import ru.tsvetikov.warehouse.router.model.entity.OrderItem;
+import ru.tsvetikov.warehouse.router.model.entity.Product;
 
 import java.util.Optional;
 

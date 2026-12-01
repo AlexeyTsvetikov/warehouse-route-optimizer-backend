@@ -1,73 +1,122 @@
 package ru.tsvetikov.warehouse.router.exception;
 
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.boot.web.error.ErrorAttributeOptions;
-import org.springframework.boot.web.servlet.error.DefaultErrorAttributes;
-import org.springframework.boot.web.servlet.error.ErrorAttributes;
-import org.springframework.context.annotation.Bean;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.mapping.PropertyReferenceException;
 import org.springframework.http.HttpStatus;
-import org.springframework.http.ResponseEntity;
+import org.springframework.http.ProblemDetail;
 import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
-import org.springframework.web.context.request.WebRequest;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
+import java.time.Instant;
+import java.util.LinkedHashMap;
 import java.util.Map;
 
 @Slf4j
-@RestControllerAdvice(basePackages = "ru.tsvetikov.warehouse.router.controllers.api")
+@RestControllerAdvice(basePackages = "ru.tsvetikov.warehouse.router.controllers")
 public class GlobalExceptionHandler {
-    @Bean
-    public ErrorAttributes errorAttributes() {
-        return new DefaultErrorAttributes() {
-            @Override
-            public Map<String, Object> getErrorAttributes(WebRequest webRequest, ErrorAttributeOptions options) {
-                return super.getErrorAttributes(webRequest, ErrorAttributeOptions.defaults()
-                        .including(ErrorAttributeOptions.Include.MESSAGE));
-            }
-        };
+
+    @ExceptionHandler(BusinessException.class)
+    public ProblemDetail handleBusiness(BusinessException ex) {
+        ErrorCode code = ex.getCode();
+        log.error("Business error: code={}, message={}", code, ex.getMessage());
+        return build(code, ex.getMessage());
     }
 
+    /** Legacy — удалить после миграции всех сервисов на BusinessException. */
     @ExceptionHandler(AppException.class)
-    public ResponseEntity<ErrorMessage> handleCommonBackendException(AppException ex) {
-        log.error("Common error: status={}, message={}", ex.getStatus(), ex.getMessage());
-        return ResponseEntity.status(ex.getStatus()).body(new ErrorMessage(ex.getMessage()));
+    public ProblemDetail handleApp(AppException ex) {
+        log.error("Legacy AppException: status={}, message={}", ex.getStatus(), ex.getMessage());
+        ProblemDetail pd = ProblemDetail.forStatusAndDetail(ex.getStatus(), ex.getMessage());
+        pd.setTitle("ERROR");
+        pd.setProperty("timestamp", Instant.now());
+        return pd;
     }
 
     @ExceptionHandler(MissingServletRequestParameterException.class)
-    public ResponseEntity<ErrorMessage> handleMissingParams(MissingServletRequestParameterException ex) {
+    public ProblemDetail handleMissingParams(MissingServletRequestParameterException ex) {
         String parameter = ex.getParameterName();
-        log.error("{} parameter is missing", parameter);
-
-        return ResponseEntity.badRequest().body(new ErrorMessage(String.format("parameter is missing: %s", parameter)));
+        log.warn("Missing required parameter: {}", parameter);
+        ProblemDetail pd = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST,
+                String.format("Missing required parameter: %s", parameter));
+        pd.setTitle(ErrorCode.VALIDATION_FAILED.name());
+        pd.setProperty("code", ErrorCode.VALIDATION_FAILED.name());
+        pd.setProperty("timestamp", Instant.now());
+        return pd;
     }
 
     @ExceptionHandler(MethodArgumentTypeMismatchException.class)
-    public ResponseEntity<ErrorMessage> handleMismatchType(MethodArgumentTypeMismatchException ex) {
+    public ProblemDetail handleMismatchType(MethodArgumentTypeMismatchException ex) {
         String parameter = ex.getParameter().getParameterName();
-        log.error("wrong data type for parameter: {}", parameter);
-
-        return ResponseEntity.badRequest().body(new ErrorMessage(String.format("wrong data type for parameter: %s", parameter)));
+        log.warn("Type mismatch for parameter: {}", parameter);
+        ProblemDetail pd = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST,
+                String.format("Wrong data type for parameter: %s", parameter));
+        pd.setTitle(ErrorCode.VALIDATION_FAILED.name());
+        pd.setProperty("code", ErrorCode.VALIDATION_FAILED.name());
+        pd.setProperty("timestamp", Instant.now());
+        return pd;
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
-    public ResponseEntity<ErrorMessage> handleMismatchType(MethodArgumentNotValidException ex) {
-        FieldError fieldError = ex.getFieldError();
-        String message = fieldError != null ? fieldError.getField() + " " + fieldError.getDefaultMessage() : ex.getMessage();
-        log.error(message);
-        return ResponseEntity.badRequest().body(new ErrorMessage(message));
+    public ProblemDetail handleBeanValidation(MethodArgumentNotValidException ex) {
+        Map<String, String> errors = new LinkedHashMap<>();
+        for (FieldError fe : ex.getBindingResult().getFieldErrors()) {
+            errors.putIfAbsent(fe.getField(),
+                    fe.getDefaultMessage() != null ? fe.getDefaultMessage() : "invalid");
+        }
+        log.warn("Validation failed: {}", errors);
+
+        ProblemDetail pd = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST,
+                "Validation failed for one or more fields");
+        pd.setTitle(ErrorCode.VALIDATION_FAILED.name());
+        pd.setProperty("code", ErrorCode.VALIDATION_FAILED.name());
+        pd.setProperty("errors", errors);
+        pd.setProperty("timestamp", Instant.now());
+        return pd;
+    }
+
+    @ExceptionHandler(PropertyReferenceException.class)
+    public ProblemDetail handleInvalidSort(PropertyReferenceException ex) {
+        log.warn("Invalid sort field: {}", ex.getPropertyName());
+        ProblemDetail pd = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST,
+                String.format("Unknown sort field: %s", ex.getPropertyName()));
+        pd.setTitle(ErrorCode.INVALID_SORT_FIELD.name());
+        pd.setProperty("code", ErrorCode.INVALID_SORT_FIELD.name());
+        pd.setProperty("timestamp", Instant.now());
+        return pd;
     }
 
     @ExceptionHandler(DataIntegrityViolationException.class)
-    public ResponseEntity<ErrorMessage> handleDataIntegrityViolationException(DataIntegrityViolationException ex) {
-        log.error("Database constraint violation: {}", ex.getMessage());
-
-        return ResponseEntity.status(HttpStatus.CONFLICT)
-                .body(new ErrorMessage("Entity with such parameters already exists"));
+    public ProblemDetail handleDataIntegrity(DataIntegrityViolationException ex) {
+        log.error("Database constraint violation", ex);
+        ProblemDetail pd = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT,
+                "Data conflicts with existing records");
+        pd.setTitle(ErrorCode.CONFLICT.name());
+        pd.setProperty("code", ErrorCode.CONFLICT.name());
+        pd.setProperty("timestamp", Instant.now());
+        return pd;
     }
 
+    @ExceptionHandler(Exception.class)
+    public ProblemDetail handleUnexpected(Exception ex) {
+        log.error("Unexpected error", ex);
+        ProblemDetail pd = ProblemDetail.forStatusAndDetail(HttpStatus.INTERNAL_SERVER_ERROR,
+                "Internal server error");
+        pd.setTitle(ErrorCode.INTERNAL_ERROR.name());
+        pd.setProperty("code", ErrorCode.INTERNAL_ERROR.name());
+        pd.setProperty("timestamp", Instant.now());
+        return pd;
+    }
+
+    private ProblemDetail build(ErrorCode code, String detail) {
+        ProblemDetail pd = ProblemDetail.forStatusAndDetail(code.status(), detail);
+        pd.setTitle(code.name());
+        pd.setProperty("code", code.name());
+        pd.setProperty("timestamp", Instant.now());
+        return pd;
+    }
 }

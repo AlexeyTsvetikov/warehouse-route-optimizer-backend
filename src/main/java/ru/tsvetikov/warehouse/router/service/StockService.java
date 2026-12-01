@@ -13,10 +13,10 @@ import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import ru.tsvetikov.warehouse.router.exception.AppException;
-import ru.tsvetikov.warehouse.router.model.db.entity.Location;
-import ru.tsvetikov.warehouse.router.model.db.entity.Product;
-import ru.tsvetikov.warehouse.router.model.db.entity.Stock;
-import ru.tsvetikov.warehouse.router.model.db.repository.StockRepository;
+import ru.tsvetikov.warehouse.router.model.entity.Location;
+import ru.tsvetikov.warehouse.router.model.entity.Product;
+import ru.tsvetikov.warehouse.router.model.entity.Stock;
+import ru.tsvetikov.warehouse.router.model.repository.StockRepository;
 import ru.tsvetikov.warehouse.router.model.dto.response.StockResponse;
 import ru.tsvetikov.warehouse.router.model.mapper.StockMapper;
 
