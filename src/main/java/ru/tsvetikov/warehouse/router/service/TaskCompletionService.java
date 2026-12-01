@@ -6,8 +6,8 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import ru.tsvetikov.warehouse.router.exception.AppException;
-import ru.tsvetikov.warehouse.router.model.db.entity.WarehouseTask;
-import ru.tsvetikov.warehouse.router.model.db.repository.WarehouseTaskRepository;
+import ru.tsvetikov.warehouse.router.model.entity.WarehouseTask;
+import ru.tsvetikov.warehouse.router.model.repository.WarehouseTaskRepository;
 
 
 @Slf4j

@@ -7,8 +7,8 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
-import ru.tsvetikov.warehouse.router.model.db.entity.User;
-import ru.tsvetikov.warehouse.router.model.db.repository.UserRepository;
+import ru.tsvetikov.warehouse.router.model.entity.User;
+import ru.tsvetikov.warehouse.router.model.repository.UserRepository;
 import ru.tsvetikov.warehouse.router.testdata.UserTestData;
 
 import java.util.Optional;

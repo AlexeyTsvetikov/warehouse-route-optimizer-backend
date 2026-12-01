@@ -1,4 +1,4 @@
-package ru.tsvetikov.warehouse.router.model.db.entity;
+package ru.tsvetikov.warehouse.router.model.entity;
 
 import jakarta.persistence.*;
 import lombok.*;

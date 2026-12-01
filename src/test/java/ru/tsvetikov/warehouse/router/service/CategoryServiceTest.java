@@ -1,15 +1,21 @@
 package ru.tsvetikov.warehouse.router.service;
 
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullAndEmptySource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.*;
-import ru.tsvetikov.warehouse.router.exception.AppException;
-import ru.tsvetikov.warehouse.router.model.db.entity.Category;
-import ru.tsvetikov.warehouse.router.model.db.repository.CategoryRepository;
+import ru.tsvetikov.warehouse.router.exception.BusinessException;
+import ru.tsvetikov.warehouse.router.model.dto.request.CategoryPatchRequest;
 import ru.tsvetikov.warehouse.router.model.dto.request.CategoryRequest;
+import ru.tsvetikov.warehouse.router.model.entity.Category;
+import ru.tsvetikov.warehouse.router.model.repository.CategoryRepository;
 import ru.tsvetikov.warehouse.router.model.dto.response.CategoryResponse;
 import ru.tsvetikov.warehouse.router.model.mapper.CategoryMapper;
 
@@ -19,430 +25,442 @@ import java.util.Optional;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.AssertionsForClassTypes.assertThatThrownBy;
 import static org.mockito.Mockito.*;
+import static ru.tsvetikov.warehouse.router.exception.ErrorCode.*;
 
 @ExtendWith(MockitoExtension.class)
 class CategoryServiceTest {
 
     @Mock
-    private CategoryRepository categoryRepository;
+    CategoryRepository categoryRepository;
 
     @Mock
-    private CategoryMapper categoryMapper;
+    CategoryMapper categoryMapper;
 
     @InjectMocks
-    private CategoryService categoryService;
+    CategoryService categoryService;
 
-    @Test
-    void shouldCreateCategory() {
-        CategoryRequest request = new CategoryRequest("Electronics", "Description");
+    @Nested
+    class Create {
 
-        Category entity = Category.builder()
-                .name("Electronics")
-                .description("Description")
-                .build();
+        @Test
+        void shouldCreateCategory() {
+            CategoryRequest request = new CategoryRequest("Electronics", "Description");
+            Category entity = Category.builder().build();
+            Category saved = Category.builder().id(1L).name("Electronics").description("Description").build();
+            CategoryResponse response = new CategoryResponse(1L, "Electronics", "Description");
 
-        Category saved = Category.builder()
-                .id(1L)
-                .name("Electronics")
-                .description("Description")
-                .build();
+            when(categoryRepository.existsByNameIgnoreCase("Electronics")).thenReturn(false);
+            when(categoryMapper.toEntity(request)).thenReturn(entity);
+            when(categoryRepository.saveAndFlush(entity)).thenReturn(saved);
+            when(categoryMapper.toResponseDto(saved)).thenReturn(response);
 
-        CategoryResponse response = new CategoryResponse(1L, "Electronics", "Description");
+            assertThat(categoryService.create(request)).isEqualTo(response);
+        }
 
-        when(categoryRepository.existsByNameIgnoreCase(anyString())).thenReturn(false);
-        when(categoryMapper.toEntity(request)).thenReturn(entity);
-        when(categoryRepository.save(entity)).thenReturn(saved);
-        when(categoryMapper.toResponseDto(saved)).thenReturn(response);
+        @Test
+        void shouldTrimNameBeforeSave() {
+            CategoryRequest request = new CategoryRequest("  Electronics  ", "Description");
+            Category entity = Category.builder().build();
+            Category saved = Category.builder().id(1L).name("Electronics").build();
 
-        CategoryResponse result = categoryService.create(request);
+            when(categoryRepository.existsByNameIgnoreCase("Electronics")).thenReturn(false);
+            when(categoryMapper.toEntity(request)).thenReturn(entity);
+            when(categoryRepository.saveAndFlush(any(Category.class))).thenReturn(saved);
+            when(categoryMapper.toResponseDto(saved)).thenReturn(new CategoryResponse(1L, "Electronics", null));
 
-        assertThat(result).isEqualTo(response);
-        verify(categoryRepository).save(entity);
+            categoryService.create(request);
+
+            verify(categoryRepository).existsByNameIgnoreCase("Electronics");
+            verify(categoryRepository).saveAndFlush(argThat(c -> "Electronics".equals(c.getName())));
+        }
+
+        @Test
+        void shouldThrowWhenNameExists() {
+            CategoryRequest request = new CategoryRequest("Electronics", "Description");
+            when(categoryRepository.existsByNameIgnoreCase("Electronics")).thenReturn(true);
+
+            assertThatThrownBy(() -> categoryService.create(request))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting("code").isEqualTo(CATEGORY_NAME_DUPLICATE);
+
+            verifyNoInteractions(categoryMapper);
+            verify(categoryRepository, never()).save(any());
+        }
+
+        @Test
+        void shouldThrowDuplicateOnRaceCondition() {
+            CategoryRequest request = new CategoryRequest("Electronics", "Description");
+            Category entity = Category.builder().build();
+
+            when(categoryRepository.existsByNameIgnoreCase("Electronics")).thenReturn(false);
+            when(categoryMapper.toEntity(request)).thenReturn(entity);
+            when(categoryRepository.saveAndFlush(entity)).thenThrow(new DataIntegrityViolationException("unique"));
+
+            assertThatThrownBy(() -> categoryService.create(request))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting("code").isEqualTo(CATEGORY_NAME_DUPLICATE);
+        }
+
+        @ParameterizedTest(name = "[{index}] name = ''{0}''")
+        @NullAndEmptySource
+        @ValueSource(strings = {"   ", "\t"})
+        void shouldThrowWhenNameIsNullOrBlank(String name) {
+            CategoryRequest request = new CategoryRequest(name, "Description");
+
+            assertThatThrownBy(() -> categoryService.create(request))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting("code").isEqualTo(CATEGORY_NAME_BLANK);
+
+            verifyNoInteractions(categoryMapper);
+            verify(categoryRepository, never()).save(any());
+        }
     }
 
-    @Test
-    void shouldThrowWhenNameExists() {
-        CategoryRequest request = new CategoryRequest("Electronics", "Description");
+    @Nested
+    class GetById {
 
-        when(categoryRepository.existsByNameIgnoreCase("Electronics")).thenReturn(true);
+        @Test
+        void shouldReturnCategory() {
+            Category entity = activeCategory(1L, "Electronics", "Description");
+            CategoryResponse response = new CategoryResponse(1L, "Electronics", "Description");
 
-        assertThatThrownBy(() -> categoryService.create(request))
-                .isInstanceOf(AppException.class)
-                .hasMessageContaining("Category with name already exists");
+            when(categoryRepository.findByIdAndIsActiveTrue(1L)).thenReturn(Optional.of(entity));
+            when(categoryMapper.toResponseDto(entity)).thenReturn(response);
 
-        verifyNoInteractions(categoryMapper);
-        verify(categoryRepository, never()).save(any());
+            assertThat(categoryService.getById(1L)).isEqualTo(response);
+        }
+
+        @Test
+        void shouldThrowWhenNotFound() {
+            when(categoryRepository.findByIdAndIsActiveTrue(99L)).thenReturn(Optional.empty());
+
+            assertThatThrownBy(() -> categoryService.getById(99L))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting("code").isEqualTo(CATEGORY_NOT_FOUND);
+
+            verify(categoryMapper, never()).toResponseDto(any());
+        }
     }
 
-    @Test
-    void shouldThrowWhenNameIsNull() {
-        CategoryRequest request = new CategoryRequest(null, "Description");
+    @Nested
+    class GetAll {
 
-        assertThatThrownBy(() -> categoryService.create(request))
-                .isInstanceOf(AppException.class)
-                .hasMessageContaining("Name must not be blank");
+        @ParameterizedTest(name = "[{index}] query = ''{0}''")
+        @NullAndEmptySource
+        @ValueSource(strings = {"   ", "\t"})
+        void shouldReturnAllActiveWhenQueryIsNullOrBlank(String query) {
+            Pageable pageable = PageRequest.of(0, 10);
+            Category entity = activeCategory(1L, "Electronics", "Description");
+            CategoryResponse response = new CategoryResponse(1L, "Electronics", "Description");
+            Page<Category> page = new PageImpl<>(List.of(entity), pageable, 1);
 
-        verifyNoInteractions(categoryMapper);
-        verify(categoryRepository, never()).save(any());
+            when(categoryRepository.findAllByIsActiveTrue(pageable)).thenReturn(page);
+            when(categoryMapper.toResponseDto(entity)).thenReturn(response);
+
+            Page<CategoryResponse> result = categoryService.getAll(query, pageable);
+
+            assertThat(result.getContent()).containsExactly(response);
+            assertThat(result.getTotalElements()).isEqualTo(1);
+            verify(categoryRepository).findAllByIsActiveTrue(pageable);
+            verify(categoryRepository, never()).searchActive(anyString(), any(Pageable.class));
+        }
+
+        @Test
+        void shouldSearchWhenQueryIsProvided() {
+            Pageable pageable = PageRequest.of(0, 10);
+            Category entity = activeCategory(1L, "Electronics", "Description");
+            CategoryResponse response = new CategoryResponse(1L, "Electronics", "Description");
+            Page<Category> page = new PageImpl<>(List.of(entity), pageable, 1);
+
+            when(categoryRepository.searchActive("Elect", pageable)).thenReturn(page);
+            when(categoryMapper.toResponseDto(entity)).thenReturn(response);
+
+            Page<CategoryResponse> result = categoryService.getAll("Elect", pageable);
+
+            assertThat(result.getContent()).containsExactly(response);
+            verify(categoryRepository).searchActive("Elect", pageable);
+            verify(categoryRepository, never()).findAllByIsActiveTrue(any(Pageable.class));
+        }
     }
 
-    @Test
-    void shouldThrowWhenNameIsBlank() {
-        CategoryRequest request = new CategoryRequest("   ", "Description");
+    @Nested
+    class GetEntityByName {
 
-        assertThatThrownBy(() -> categoryService.create(request))
-                .isInstanceOf(AppException.class)
-                .hasMessageContaining("Name must not be blank");
+        @Test
+        void shouldReturnCategory() {
+            Category entity = activeCategory(1L, "Electronics", "Description");
+            when(categoryRepository.findByNameIgnoreCaseAndIsActiveTrue("Electronics"))
+                    .thenReturn(Optional.of(entity));
 
-        verifyNoInteractions(categoryMapper);
-        verify(categoryRepository, never()).save(any());
+            assertThat(categoryService.getCategoryEntityByCategoryName("Electronics")).isEqualTo(entity);
+        }
+
+        @Test
+        void shouldThrowWhenNotFound() {
+            when(categoryRepository.findByNameIgnoreCaseAndIsActiveTrue("Unknown"))
+                    .thenReturn(Optional.empty());
+
+            assertThatThrownBy(() -> categoryService.getCategoryEntityByCategoryName("Unknown"))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting("code").isEqualTo(CATEGORY_NOT_FOUND);
+        }
     }
 
-    @Test
-    void shouldFindCategoryById() {
-        Long id = 1L;
+    @Nested
+    class Update {
 
-        Category entity = Category.builder()
-                .id(1L)
-                .name("Electronics")
-                .description("Description")
-                .build();
+        @Test
+        void shouldUpdateNameAndDescription() {
+            Category entity = activeCategory(1L, "Electronics", "Old Description");
+            Category saved = activeCategory(1L, "Products", "New Description");
+            CategoryResponse response = new CategoryResponse(1L, "Products", "New Description");
 
-        CategoryResponse response = new CategoryResponse(1L, "Electronics", "Description");
+            when(categoryRepository.findById(1L)).thenReturn(Optional.of(entity));
+            when(categoryRepository.existsByNameIgnoreCaseAndIdNot("Products", 1L)).thenReturn(false);
+            when(categoryRepository.saveAndFlush(entity)).thenReturn(saved);
+            when(categoryMapper.toResponseDto(saved)).thenReturn(response);
 
-        when(categoryRepository.findById(id)).thenReturn(Optional.of(entity));
-        when(categoryMapper.toResponseDto(entity)).thenReturn(response);
+            assertThat(categoryService.update(1L, new CategoryRequest("Products", "New Description")))
+                    .isEqualTo(response);
+            assertThat(entity.getName()).isEqualTo("Products");
+            assertThat(entity.getDescription()).isEqualTo("New Description");
+        }
 
-        CategoryResponse result = categoryService.getById(id);
+        @Test
+        void shouldNotCheckUniquenessWhenNameUnchanged() {
+            Category entity = activeCategory(1L, "Electronics", "Old");
+            Category saved = activeCategory(1L, "Electronics", "New");
 
-        assertThat(result).isEqualTo(response);
-        verify(categoryMapper).toResponseDto(entity);
-        verify(categoryRepository).findById(id);
+            when(categoryRepository.findById(1L)).thenReturn(Optional.of(entity));
+            when(categoryRepository.saveAndFlush(entity)).thenReturn(saved);
+            when(categoryMapper.toResponseDto(saved))
+                    .thenReturn(new CategoryResponse(1L, "Electronics", "New"));
+
+            categoryService.update(1L, new CategoryRequest("Electronics", "New"));
+
+            verify(categoryRepository, never()).existsByNameIgnoreCaseAndIdNot(anyString(), anyLong());
+        }
+
+        @Test
+        void shouldThrowWhenNameExists() {
+            Category entity = activeCategory(1L, "Electronics", null);
+            when(categoryRepository.findById(1L)).thenReturn(Optional.of(entity));
+            when(categoryRepository.existsByNameIgnoreCaseAndIdNot("Products", 1L)).thenReturn(true);
+
+            assertThatThrownBy(() -> categoryService.update(1L, new CategoryRequest("Products", null)))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting("code").isEqualTo(CATEGORY_NAME_DUPLICATE);
+
+            verify(categoryRepository, never()).save(any());
+        }
+
+        @Test
+        void shouldThrowWhenNameIsNull() {
+            Category entity = activeCategory(1L, "Electronics", null);
+            when(categoryRepository.findById(1L)).thenReturn(Optional.of(entity));
+
+            assertThatThrownBy(() -> categoryService.update(1L, new CategoryRequest(null, "Description")))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting("code").isEqualTo(CATEGORY_NAME_BLANK);
+
+            verify(categoryRepository, never()).save(any());
+        }
+
+        @Test
+        void shouldThrowWhenCategoryIsDeleted() {
+            Category entity = deletedCategory(1L, "Electronics");
+            when(categoryRepository.findById(1L)).thenReturn(Optional.of(entity));
+
+            assertThatThrownBy(() -> categoryService.update(1L, new CategoryRequest("Products", null)))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting("code").isEqualTo(CATEGORY_ALREADY_DELETED);
+
+            verify(categoryRepository, never()).save(any());
+        }
+
+        @Test
+        void shouldThrowDuplicateOnRaceCondition() {
+            Category entity = activeCategory(1L, "Electronics", null);
+            when(categoryRepository.findById(1L)).thenReturn(Optional.of(entity));
+            when(categoryRepository.existsByNameIgnoreCaseAndIdNot("Products", 1L)).thenReturn(false);
+            when(categoryRepository.saveAndFlush(entity)).thenThrow(new DataIntegrityViolationException("unique"));
+
+            assertThatThrownBy(() -> categoryService.update(1L, new CategoryRequest("Products", null)))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting("code").isEqualTo(CATEGORY_NAME_DUPLICATE);
+        }
     }
 
-    @Test
-    void shouldThrowWhenCategoryNotFoundOnGetById() {
-        Long id = 99L;
+    @Nested
+    class Patch {
 
-        when(categoryRepository.findById(id)).thenReturn(Optional.empty());
+        @Test
+        void shouldPatchOnlyDescription() {
+            Category entity = activeCategory(1L, "Electronics", "Old");
+            Category saved = activeCategory(1L, "Electronics", "New");
 
-        assertThatThrownBy(() -> categoryService.getById(id))
-                .isInstanceOf(AppException.class)
-                .hasMessageContaining("Category with id: 99 not found");
+            when(categoryRepository.findById(1L)).thenReturn(Optional.of(entity));
+            when(categoryRepository.saveAndFlush(entity)).thenReturn(saved);
+            when(categoryMapper.toResponseDto(saved))
+                    .thenReturn(new CategoryResponse(1L, "Electronics", "New"));
 
-        verify(categoryRepository).findById(id);
-        verify(categoryMapper, never()).toResponseDto(any());
-        verify(categoryRepository, never()).save(any());
+            categoryService.patch(1L, new CategoryPatchRequest(null, "New"));
+
+            verify(categoryRepository, never()).existsByNameIgnoreCaseAndIdNot(anyString(), anyLong());
+            verify(categoryMapper).updateEntityFromPatch(any(), eq(entity));
+        }
+
+        @Test
+        void shouldPatchOnlyName() {
+            Category entity = activeCategory(1L, "Electronics", "Desc");
+            Category saved = activeCategory(1L, "Products", "Desc");
+
+            when(categoryRepository.findById(1L)).thenReturn(Optional.of(entity));
+            when(categoryRepository.existsByNameIgnoreCaseAndIdNot("Products", 1L)).thenReturn(false);
+            when(categoryRepository.saveAndFlush(entity)).thenReturn(saved);
+            when(categoryMapper.toResponseDto(saved))
+                    .thenReturn(new CategoryResponse(1L, "Products", "Desc"));
+
+            categoryService.patch(1L, new CategoryPatchRequest("Products", null));
+
+            assertThat(entity.getName()).isEqualTo("Products");
+            verify(categoryRepository).existsByNameIgnoreCaseAndIdNot("Products", 1L);
+        }
+
+        @Test
+        void shouldNotCheckUniquenessWhenNameUnchanged() {
+            Category entity = activeCategory(1L, "Electronics", null);
+
+            when(categoryRepository.findById(1L)).thenReturn(Optional.of(entity));
+            when(categoryRepository.saveAndFlush(entity)).thenReturn(entity);
+            when(categoryMapper.toResponseDto(entity))
+                    .thenReturn(new CategoryResponse(1L, "Electronics", null));
+
+            categoryService.patch(1L, new CategoryPatchRequest("Electronics", null));
+
+            verify(categoryRepository, never()).existsByNameIgnoreCaseAndIdNot(anyString(), anyLong());
+        }
+
+        @Test
+        void shouldThrowWhenNameExists() {
+            Category entity = activeCategory(1L, "Electronics", null);
+            when(categoryRepository.findById(1L)).thenReturn(Optional.of(entity));
+            when(categoryRepository.existsByNameIgnoreCaseAndIdNot("Products", 1L)).thenReturn(true);
+
+            assertThatThrownBy(() -> categoryService.patch(1L, new CategoryPatchRequest("Products", null)))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting("code").isEqualTo(CATEGORY_NAME_DUPLICATE);
+
+            verify(categoryRepository, never()).save(any());
+        }
+
+        @Test
+        void shouldThrowWhenCategoryIsDeleted() {
+            Category entity = deletedCategory(1L, "Electronics");
+            when(categoryRepository.findById(1L)).thenReturn(Optional.of(entity));
+
+            assertThatThrownBy(() -> categoryService.patch(1L, new CategoryPatchRequest("Products", null)))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting("code").isEqualTo(CATEGORY_ALREADY_DELETED);
+
+            verify(categoryRepository, never()).save(any());
+        }
+
+        @Test
+        void shouldThrowDuplicateOnRaceCondition() {
+            Category entity = activeCategory(1L, "Electronics", null);
+            when(categoryRepository.findById(1L)).thenReturn(Optional.of(entity));
+            when(categoryRepository.existsByNameIgnoreCaseAndIdNot("Products", 1L)).thenReturn(false);
+            when(categoryRepository.saveAndFlush(entity)).thenThrow(new DataIntegrityViolationException("unique"));
+
+            assertThatThrownBy(() -> categoryService.patch(1L, new CategoryPatchRequest("Products", null)))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting("code").isEqualTo(CATEGORY_NAME_DUPLICATE);
+        }
     }
 
-    @Test
-    void shouldReturnPageOfCategories() {
-        Pageable pageable = PageRequest.of(0, 10);
+    @Nested
+    class Delete {
 
-        Category entity = Category.builder()
-                .id(1L)
-                .name("Electronics")
-                .description("Description")
-                .build();
+        @Test
+        void shouldSoftDelete() {
+            Category entity = activeCategory(1L, "Electronics", null);
+            when(categoryRepository.findById(1L)).thenReturn(Optional.of(entity));
+            when(categoryRepository.save(entity)).thenReturn(entity);
 
-        CategoryResponse response = new CategoryResponse(1L, "Electronics", "Description");
+            categoryService.delete(1L);
 
-        Page<Category> page = new PageImpl<>(List.of(entity), pageable, 1);
+            assertThat(entity.getIsActive()).isFalse();
+            verify(categoryRepository).save(entity);
+        }
 
-        when(categoryRepository.findAllByIsActiveTrue(any(Pageable.class))).thenReturn(page);
-        when(categoryMapper.toResponseDto(entity)).thenReturn(response);
+        @Test
+        void shouldThrowWhenNotFound() {
+            when(categoryRepository.findById(99L)).thenReturn(Optional.empty());
 
-        Page<CategoryResponse> result = categoryService.getAll(0, 10, "name", Sort.Direction.ASC);
+            assertThatThrownBy(() -> categoryService.delete(99L))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting("code").isEqualTo(CATEGORY_NOT_FOUND);
+        }
 
-        assertThat(result.getContent()).containsExactly(response);
-        assertThat(result.getTotalElements()).isEqualTo(1);
-        assertThat(result.getSize()).isEqualTo(10);
-        verify(categoryRepository).findAllByIsActiveTrue(any(Pageable.class));
-        verify(categoryMapper).toResponseDto(entity);
+        @Test
+        void shouldThrowWhenAlreadyDeleted() {
+            Category entity = deletedCategory(1L, "Electronics");
+            when(categoryRepository.findById(1L)).thenReturn(Optional.of(entity));
+
+            assertThatThrownBy(() -> categoryService.delete(1L))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting("code").isEqualTo(CATEGORY_ALREADY_DELETED);
+
+            verify(categoryRepository, never()).save(any());
+        }
     }
 
-    @Test
-    void shouldSearchCategories() {
-        String query = "Elect";
-        Pageable pageable = PageRequest.of(0, 10);
+    @Nested
+    class Activate {
 
-        Category entity = Category.builder()
-                .id(1L)
-                .name("Electronics")
-                .description("Description")
-                .build();
+        @Test
+        void shouldRestoreDeleted() {
+            Category entity = deletedCategory(1L, "Electronics");
+            CategoryResponse response = new CategoryResponse(1L, "Electronics", null);
 
-        CategoryResponse response = new CategoryResponse(1L, "Electronics", "Description");
+            when(categoryRepository.findById(1L)).thenReturn(Optional.of(entity));
+            when(categoryRepository.save(entity)).thenReturn(entity);
+            when(categoryMapper.toResponseDto(entity)).thenReturn(response);
 
-        Page<Category> page = new PageImpl<>(List.of(entity), pageable, 1);
+            assertThat(categoryService.activate(1L)).isEqualTo(response);
+            assertThat(entity.getIsActive()).isTrue();
+        }
 
-        when(categoryRepository.searchActive(eq(query), any(Pageable.class)))
-                .thenReturn(page);
-        when(categoryMapper.toResponseDto(entity)).thenReturn(response);
+        @Test
+        void shouldThrowWhenNotFound() {
+            when(categoryRepository.findById(99L)).thenReturn(Optional.empty());
 
-        Page<CategoryResponse> result = categoryService.search(
-                query, 0, 10, "name", Sort.Direction.ASC);
+            assertThatThrownBy(() -> categoryService.activate(99L))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting("code").isEqualTo(CATEGORY_NOT_FOUND);
+        }
 
-        assertThat(result.getContent()).containsExactly(response);
-        assertThat(result.getTotalElements()).isEqualTo(1);
-        verify(categoryRepository).searchActive(eq(query), any(Pageable.class));
+        @Test
+        void shouldThrowWhenAlreadyActive() {
+            Category entity = activeCategory(1L, "Electronics", null);
+            when(categoryRepository.findById(1L)).thenReturn(Optional.of(entity));
+
+            assertThatThrownBy(() -> categoryService.activate(1L))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting("code").isEqualTo(CATEGORY_ALREADY_ACTIVE);
+
+            verify(categoryRepository, never()).save(any());
+        }
     }
 
-    @Test
-    void shouldFindCategoryByCategoryName() {
-        String categoryName = "Electronics";
-
-        Category entity = Category.builder()
-                .id(1L)
-                .name("Electronics")
-                .description("Description")
-                .build();
-
-        when(categoryRepository.findByNameIgnoreCase(categoryName)).thenReturn(Optional.of(entity));
-
-        Category result = categoryService.getCategoryEntityByCategoryName(categoryName);
-
-        assertThat(result).isEqualTo(entity);
-        verify(categoryRepository).findByNameIgnoreCase(categoryName);
+    @SuppressWarnings("SameParameterValue")
+    private Category activeCategory(Long id, String name, String description) {
+        return Category.builder().id(id).name(name).description(description).isActive(true).build();
     }
 
-    @Test
-    void shouldThrowWhenCategoryNameNotFound() {
-        String categoryName = "Unknown";
-
-        when(categoryRepository.findByNameIgnoreCase(categoryName)).thenReturn(Optional.empty());
-
-        assertThatThrownBy(() -> categoryService.getCategoryEntityByCategoryName(categoryName))
-                .isInstanceOf(AppException.class)
-                .hasMessageContaining("Category with name 'Unknown' not found");
-
-        verify(categoryRepository).findByNameIgnoreCase(categoryName);
-    }
-
-    @Test
-    void shouldUpdateCategoryByCategoryId() {
-        Long id = 1L;
-        CategoryRequest request = new CategoryRequest("Products", "Description");
-
-        Category entity = Category.builder()
-                .id(1L)
-                .name("Electronics")
-                .description("Description")
-                .build();
-
-        Category saved = Category.builder()
-                .id(1L)
-                .name("Products")
-                .description("Description")
-                .build();
-
-        CategoryResponse response = new CategoryResponse(1L, "Products", "Description");
-
-        when(categoryRepository.findById(id)).thenReturn(Optional.of(entity));
-        when(categoryRepository.existsByNameIgnoreCase("Products")).thenReturn(false);
-        when(categoryRepository.save(entity)).thenReturn(saved);
-        when(categoryMapper.toResponseDto(saved)).thenReturn(response);
-
-        CategoryResponse result = categoryService.update(id, request);
-
-        assertThat(result).isEqualTo(response);
-        assertThat(entity.getName()).isEqualTo("Products");
-        verify(categoryRepository).save(entity);
-        verify(categoryRepository).existsByNameIgnoreCase("Products");
-        verify(categoryMapper).updateEntityFromDto(request, entity);
-    }
-
-    @Test
-    void shouldThrowWhenUpdatedNameExists() {
-        Long id = 1L;
-        CategoryRequest request = new CategoryRequest("Products", "Description");
-
-        Category entity = Category.builder()
-                .id(1L)
-                .name("Electronics")
-                .description("Description")
-                .build();
-
-        when(categoryRepository.findById(id)).thenReturn(Optional.of(entity));
-        when(categoryRepository.existsByNameIgnoreCase("Products")).thenReturn(true);
-
-        assertThatThrownBy(() -> categoryService.update(id, request))
-                .isInstanceOf(AppException.class)
-                .hasMessageContaining("already exists");
-
-        verify(categoryRepository, never()).save(any());
-        verify(categoryMapper, never()).updateEntityFromDto(any(), any());
-    }
-
-    @Test
-    void shouldNotCheckUniquenessWhenNameUnchanged() {
-        Long id = 1L;
-        CategoryRequest request = new CategoryRequest("Electronics", "New Description");
-
-        Category entity = Category.builder()
-                .id(1L)
-                .name("Electronics")
-                .description("Old Description")
-                .build();
-
-        Category saved = Category.builder()
-                .id(1L)
-                .name("Electronics")
-                .description("New Description")
-                .build();
-
-        CategoryResponse response = new CategoryResponse(1L, "Electronics", "New Description");
-
-        when(categoryRepository.findById(id)).thenReturn(Optional.of(entity));
-        when(categoryRepository.save(entity)).thenReturn(saved);
-        when(categoryMapper.toResponseDto(saved)).thenReturn(response);
-
-        CategoryResponse result = categoryService.update(id, request);
-
-        assertThat(result).isEqualTo(response);
-
-        verify(categoryRepository, never()).existsByNameIgnoreCase(any());
-        verify(categoryMapper).updateEntityFromDto(request, entity);
-    }
-
-    @Test
-    void shouldUpdateCategoryWithoutChangingNameWhenNameIsNull() {
-        Long id = 1L;
-        CategoryRequest request = new CategoryRequest(null, "Description");
-
-        Category entity = Category.builder()
-                .id(1L)
-                .name("Electronics")
-                .description("Description")
-                .build();
-        CategoryResponse response = new CategoryResponse(1L, "Electronics", "Description");
-
-        when(categoryRepository.findById(id)).thenReturn(Optional.of(entity));
-        when(categoryRepository.save(entity)).thenReturn(entity);
-        when(categoryMapper.toResponseDto(entity)).thenReturn(response);
-
-        CategoryResponse result = categoryService.update(id, request);
-
-        assertThat(result).isEqualTo(response);
-        verify(categoryRepository, never()).existsByNameIgnoreCase(any());
-        verify(categoryRepository).save(entity);
-        verify(categoryMapper).updateEntityFromDto(request, entity);
-    }
-
-    @Test
-    void shouldDeleteCategory() {
-        Long id = 1L;
-
-        Category entity = Category.builder()
-                .id(1L)
-                .name("Electronics")
-                .description("Description")
-                .isActive(true)
-                .build();
-
-        when(categoryRepository.findById(id)).thenReturn(Optional.of(entity));
-        when(categoryRepository.save(entity)).thenReturn(entity);
-
-        categoryService.delete(id);
-
-        assertThat(entity.getIsActive()).isFalse();
-        verify(categoryRepository).save(entity);
-    }
-
-    @Test
-    void shouldThrowWhenCategoryNotFoundOnDelete() {
-        Long id = 99L;
-
-        when(categoryRepository.findById(id)).thenReturn(Optional.empty());
-
-        assertThatThrownBy(() -> categoryService.delete(id))
-                .isInstanceOf(AppException.class)
-                .hasMessageContaining("Category with id: 99 not found");
-
-        verify(categoryRepository).findById(id);
-        verify(categoryRepository, never()).save(any());
-    }
-
-    @Test
-    void shouldThrowWhenCategoryAlreadyDeleted() {
-        Long id = 1L;
-
-        Category entity = Category.builder()
-                .id(1L)
-                .name("Electronics")
-                .description("Description")
-                .isActive(false)
-                .build();
-
-        when(categoryRepository.findById(id)).thenReturn(Optional.of(entity));
-
-        assertThatThrownBy(() -> categoryService.delete(id))
-                .isInstanceOf(AppException.class)
-                .hasMessageContaining("Category is already deleted");
-
-        verify(categoryRepository).findById(id);
-        verify(categoryRepository, never()).save(any());
-    }
-
-    @Test
-    void shouldActivateCategory() {
-        Long id = 1L;
-
-        Category entity = Category.builder()
-                .id(1L)
-                .name("Electronics")
-                .description("Description")
-                .isActive(false)
-                .build();
-
-        CategoryResponse response = new CategoryResponse(1L, "Electronics", "Description");
-
-        when(categoryRepository.findById(id)).thenReturn(Optional.of(entity));
-        when(categoryRepository.save(entity)).thenReturn(entity);
-        when(categoryMapper.toResponseDto(entity)).thenReturn(response);
-
-        CategoryResponse result = categoryService.activate(id);
-
-        assertThat(result).isEqualTo(response);
-        assertThat(entity.getIsActive()).isTrue();
-
-        verify(categoryRepository).findById(id);
-        verify(categoryMapper).toResponseDto(entity);
-        verify(categoryRepository).save(entity);
-    }
-
-    @Test
-    void shouldThrowWhenCategoryNotFoundOnActivate() {
-        Long id = 99L;
-
-        when(categoryRepository.findById(id)).thenReturn(Optional.empty());
-
-        assertThatThrownBy(() -> categoryService.activate(id))
-                .isInstanceOf(AppException.class)
-                .hasMessageContaining("Category with id: 99 not found");
-
-        verify(categoryRepository).findById(id);
-        verify(categoryRepository, never()).save(any());
-    }
-
-    @Test
-    void shouldThrowWhenCategoryAlreadyActivated() {
-        Long id = 1L;
-
-        Category entity = Category.builder()
-                .id(1L)
-                .name("Electronics")
-                .description("Description")
-                .isActive(true)
-                .build();
-
-        when(categoryRepository.findById(id)).thenReturn(Optional.of(entity));
-
-        assertThatThrownBy(() -> categoryService.activate(id))
-                .isInstanceOf(AppException.class)
-                .hasMessageContaining("Category is already active");
-
-        verify(categoryRepository).findById(id);
-        verify(categoryRepository, never()).save(any());
+    @SuppressWarnings("SameParameterValue")
+    private Category deletedCategory(Long id, String name) {
+        return Category.builder().id(id).name(name).isActive(false).build();
     }
 }

@@ -1,7 +1,7 @@
 package ru.tsvetikov.warehouse.router.model.mapper;
 
 import org.mapstruct.*;
-import ru.tsvetikov.warehouse.router.model.db.entity.OrderItem;
+import ru.tsvetikov.warehouse.router.model.entity.OrderItem;
 import ru.tsvetikov.warehouse.router.model.dto.request.OrderItemRequest;
 import ru.tsvetikov.warehouse.router.model.dto.response.OrderItemResponse;
 

@@ -1,6 +1,6 @@
 package ru.tsvetikov.warehouse.router.testdata;
 
-import ru.tsvetikov.warehouse.router.model.db.entity.WarehouseTask;
+import ru.tsvetikov.warehouse.router.model.entity.WarehouseTask;
 import ru.tsvetikov.warehouse.router.model.dto.request.WarehouseTaskRequest;
 import ru.tsvetikov.warehouse.router.model.dto.response.WarehouseTaskResponse;
 import ru.tsvetikov.warehouse.router.model.enums.WarehouseTaskStatus;

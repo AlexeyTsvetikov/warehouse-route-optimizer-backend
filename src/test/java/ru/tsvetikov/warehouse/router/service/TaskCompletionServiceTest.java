@@ -6,8 +6,8 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import ru.tsvetikov.warehouse.router.exception.AppException;
-import ru.tsvetikov.warehouse.router.model.db.entity.WarehouseTask;
-import ru.tsvetikov.warehouse.router.model.db.repository.WarehouseTaskRepository;
+import ru.tsvetikov.warehouse.router.model.entity.WarehouseTask;
+import ru.tsvetikov.warehouse.router.model.repository.WarehouseTaskRepository;
 import ru.tsvetikov.warehouse.router.testdata.WarehouseTaskTestData;
 
 import java.util.Optional;

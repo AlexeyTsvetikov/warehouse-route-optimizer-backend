@@ -8,7 +8,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
 import ru.tsvetikov.warehouse.router.event.TaskCompletedEvent;
-import ru.tsvetikov.warehouse.router.model.db.entity.WarehouseTask;
+import ru.tsvetikov.warehouse.router.model.entity.WarehouseTask;
 import ru.tsvetikov.warehouse.router.model.dto.request.WarehouseTaskRequest;
 import ru.tsvetikov.warehouse.router.model.enums.WarehouseTaskType;
 import ru.tsvetikov.warehouse.router.service.WarehouseTaskManager;

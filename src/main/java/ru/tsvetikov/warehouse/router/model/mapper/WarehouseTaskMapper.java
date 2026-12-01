@@ -1,7 +1,7 @@
 package ru.tsvetikov.warehouse.router.model.mapper;
 
 import org.mapstruct.*;
-import ru.tsvetikov.warehouse.router.model.db.entity.WarehouseTask;
+import ru.tsvetikov.warehouse.router.model.entity.WarehouseTask;
 import ru.tsvetikov.warehouse.router.model.dto.response.WarehouseTaskResponse;
 
 @Mapper(componentModel = "spring")

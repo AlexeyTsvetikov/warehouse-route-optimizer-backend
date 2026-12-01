@@ -1,6 +1,6 @@
 package ru.tsvetikov.warehouse.router.testdata;
 
-import ru.tsvetikov.warehouse.router.model.db.entity.Order;
+import ru.tsvetikov.warehouse.router.model.entity.Order;
 import ru.tsvetikov.warehouse.router.model.dto.request.OrderItemRequest;
 import ru.tsvetikov.warehouse.router.model.dto.request.OrderRequest;
 import ru.tsvetikov.warehouse.router.model.dto.request.OrderWithItemsRequest;

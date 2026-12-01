@@ -7,13 +7,17 @@ import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
+import ru.tsvetikov.warehouse.router.model.dto.request.CategoryPatchRequest;
 import ru.tsvetikov.warehouse.router.model.dto.request.CategoryRequest;
 import ru.tsvetikov.warehouse.router.model.dto.response.CategoryResponse;
 import ru.tsvetikov.warehouse.router.service.CategoryService;
+import ru.tsvetikov.warehouse.router.utils.PageRequestFactory;
+import ru.tsvetikov.warehouse.router.web.SortingFields;
 
 @Tag(name = "Categories", description = "Управление категориями товаров")
 @RestController
@@ -23,6 +27,7 @@ public class CategoryController {
     private final CategoryService categoryService;
 
     @Operation(summary = "Создать категорию")
+    @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER')")
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     public CategoryResponse createCategory(@RequestBody @Valid CategoryRequest request) {
@@ -44,17 +49,24 @@ public class CategoryController {
             @RequestParam(defaultValue = "ASC") Sort.Direction order,
             @RequestParam(required = false) String search
     ) {
-        if (search != null && !search.isBlank()) {
-            return categoryService.search(search.trim(), page, perPage, sort, order);
-        }
-        return categoryService.getAll(page, perPage, sort, order);
+        Pageable pageable = PageRequestFactory.create(
+                page, perPage, sort, order,
+                SortingFields.CATEGORY, SortingFields.CATEGORY_DEFAULT);
+        return categoryService.getAll(search, pageable);
     }
 
-    @Operation(summary = "Обновить категорию")
-    @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER')")
     @PutMapping("/{id}")
-    public CategoryResponse updateCategory(@PathVariable Long id, @RequestBody @Valid CategoryRequest request) {
+    @Operation(summary = "Полная замена категории")
+    @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER')")
+    public CategoryResponse update(@PathVariable Long id, @Valid @RequestBody CategoryRequest request) {
         return categoryService.update(id, request);
+    }
+
+    @PatchMapping("/{id}")
+    @Operation(summary = "Частичное обновление категории")
+    @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER')")
+    public CategoryResponse patch(@PathVariable Long id, @Valid @RequestBody CategoryPatchRequest request) {
+        return categoryService.patch(id, request);
     }
 
     @Operation(summary = "Удалить категорию")
@@ -67,7 +79,7 @@ public class CategoryController {
 
     @Operation(summary = "Восстановить категорию")
     @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER')")
-    @PatchMapping("/{id}/activate")
+    @PostMapping("/{id}/activate")
     public CategoryResponse activate(@PathVariable Long id) {
         return categoryService.activate(id);
     }
