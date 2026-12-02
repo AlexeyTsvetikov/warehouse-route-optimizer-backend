@@ -137,7 +137,7 @@ public class WarehouseTaskService {
 
         if (task.getStatus() != WarehouseTaskStatus.CREATED) {
             throw new AppException(
-                    String.format("Cannot update task with status: %s", task.getStatus()), HttpStatus.BAD_REQUEST);
+                    String.format("Cannot replace task with status: %s", task.getStatus()), HttpStatus.BAD_REQUEST);
         }
 
         if (request.type() != null) {
@@ -427,7 +427,7 @@ public class WarehouseTaskService {
                 stockService.increaseStock(productSku, task.getTargetLocation().getCode(), confirmedQuantity);
             }
             case null, default -> throw new AppException(
-                    String.format("Unsupported task type for stock update: %s", task.getType()),
+                    String.format("Unsupported task type for stock replace: %s", task.getType()),
                     HttpStatus.BAD_REQUEST);
         }
     }

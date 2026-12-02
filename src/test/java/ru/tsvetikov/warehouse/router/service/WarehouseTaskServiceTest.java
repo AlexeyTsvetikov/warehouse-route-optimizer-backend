@@ -712,7 +712,7 @@ class WarehouseTaskServiceTest {
 
         assertThatThrownBy(() -> warehouseTaskService.update(id, request))
                 .isInstanceOf(AppException.class)
-                .hasMessageContaining("Cannot update task with status: %s", warehouseTask.getStatus());
+                .hasMessageContaining("Cannot replace task with status: %s", warehouseTask.getStatus());
 
         verify(warehouseTaskRepository).findById(id);
         verify(warehouseTaskRepository, never()).save(any());
@@ -2072,7 +2072,7 @@ class WarehouseTaskServiceTest {
 
         assertThatThrownBy(() -> warehouseTaskService.completeTask(id, confirmedQuantity))
                 .isInstanceOf(AppException.class)
-                .hasMessageContaining("Unsupported task type for stock update: %s", warehouseTask.getType());
+                .hasMessageContaining("Unsupported task type for stock replace: %s", warehouseTask.getType());
 
         verify(warehouseTaskRepository).findById(id);
         verify(warehouseTaskRepository, never()).save(any());

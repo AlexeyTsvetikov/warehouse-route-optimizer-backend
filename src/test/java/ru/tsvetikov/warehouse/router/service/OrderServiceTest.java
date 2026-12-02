@@ -314,7 +314,7 @@ class OrderServiceTest {
 
         assertThatThrownBy(() -> orderService.update(orderNumber, request))
                 .isInstanceOf(AppException.class)
-                .hasMessageContaining("Cannot update order with status: %s", entity.getStatus());
+                .hasMessageContaining("Cannot replace order with status: %s", entity.getStatus());
 
         verify(orderRepository).findByOrderNumber(orderNumber);
         verify(orderRepository, never()).save(entity);

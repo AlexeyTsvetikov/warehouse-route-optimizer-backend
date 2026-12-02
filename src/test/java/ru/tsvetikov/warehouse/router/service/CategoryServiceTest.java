@@ -207,7 +207,7 @@ class CategoryServiceTest {
     }
 
     @Nested
-    class Update {
+    class Replace {
 
         @Test
         void shouldUpdateNameAndDescription() {
@@ -220,7 +220,7 @@ class CategoryServiceTest {
             when(categoryRepository.saveAndFlush(entity)).thenReturn(saved);
             when(categoryMapper.toResponseDto(saved)).thenReturn(response);
 
-            assertThat(categoryService.update(1L, new CategoryRequest("Products", "New Description")))
+            assertThat(categoryService.replace(1L, new CategoryRequest("Products", "New Description")))
                     .isEqualTo(response);
             assertThat(entity.getName()).isEqualTo("Products");
             assertThat(entity.getDescription()).isEqualTo("New Description");
@@ -236,7 +236,7 @@ class CategoryServiceTest {
             when(categoryMapper.toResponseDto(saved))
                     .thenReturn(new CategoryResponse(1L, "Electronics", "New"));
 
-            categoryService.update(1L, new CategoryRequest("Electronics", "New"));
+            categoryService.replace(1L, new CategoryRequest("Electronics", "New"));
 
             verify(categoryRepository, never()).existsByNameIgnoreCaseAndIdNot(anyString(), anyLong());
         }
@@ -247,7 +247,7 @@ class CategoryServiceTest {
             when(categoryRepository.findById(1L)).thenReturn(Optional.of(entity));
             when(categoryRepository.existsByNameIgnoreCaseAndIdNot("Products", 1L)).thenReturn(true);
 
-            assertThatThrownBy(() -> categoryService.update(1L, new CategoryRequest("Products", null)))
+            assertThatThrownBy(() -> categoryService.replace(1L, new CategoryRequest("Products", null)))
                     .isInstanceOf(BusinessException.class)
                     .extracting("code").isEqualTo(CATEGORY_NAME_DUPLICATE);
 
@@ -259,7 +259,7 @@ class CategoryServiceTest {
             Category entity = activeCategory(1L, "Electronics", null);
             when(categoryRepository.findById(1L)).thenReturn(Optional.of(entity));
 
-            assertThatThrownBy(() -> categoryService.update(1L, new CategoryRequest(null, "Description")))
+            assertThatThrownBy(() -> categoryService.replace(1L, new CategoryRequest(null, "Description")))
                     .isInstanceOf(BusinessException.class)
                     .extracting("code").isEqualTo(CATEGORY_NAME_BLANK);
 
@@ -271,7 +271,7 @@ class CategoryServiceTest {
             Category entity = deletedCategory(1L, "Electronics");
             when(categoryRepository.findById(1L)).thenReturn(Optional.of(entity));
 
-            assertThatThrownBy(() -> categoryService.update(1L, new CategoryRequest("Products", null)))
+            assertThatThrownBy(() -> categoryService.replace(1L, new CategoryRequest("Products", null)))
                     .isInstanceOf(BusinessException.class)
                     .extracting("code").isEqualTo(CATEGORY_ALREADY_DELETED);
 
@@ -285,7 +285,7 @@ class CategoryServiceTest {
             when(categoryRepository.existsByNameIgnoreCaseAndIdNot("Products", 1L)).thenReturn(false);
             when(categoryRepository.saveAndFlush(entity)).thenThrow(new DataIntegrityViolationException("unique"));
 
-            assertThatThrownBy(() -> categoryService.update(1L, new CategoryRequest("Products", null)))
+            assertThatThrownBy(() -> categoryService.replace(1L, new CategoryRequest("Products", null)))
                     .isInstanceOf(BusinessException.class)
                     .extracting("code").isEqualTo(CATEGORY_NAME_DUPLICATE);
         }
@@ -294,7 +294,7 @@ class CategoryServiceTest {
         void shouldThrowWhenNotFound() {
             when(categoryRepository.findById(99L)).thenReturn(Optional.empty());
 
-            assertThatThrownBy(() -> categoryService.update(99L, new CategoryRequest("Products", "Desc")))
+            assertThatThrownBy(() -> categoryService.replace(99L, new CategoryRequest("Products", "Desc")))
                     .isInstanceOf(BusinessException.class)
                     .extracting("code").isEqualTo(CATEGORY_NOT_FOUND);
 

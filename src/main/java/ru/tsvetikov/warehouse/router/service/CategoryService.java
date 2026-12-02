@@ -59,7 +59,7 @@ public class CategoryService {
     }
 
     @Transactional
-    public CategoryResponse update(Long id, CategoryRequest request) {
+    public CategoryResponse replace(Long id, CategoryRequest request) {
         Category category = findActiveCategoryOrThrow(id);
         String name = normalizeName(request.name());
 
