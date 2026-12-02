@@ -264,7 +264,7 @@ public class OrderService {
     private void validateOrderCanBeUpdated(Order order) {
         if (order.getStatus() != OrderStatus.NEW) {
             throw new AppException(
-                    String.format("Cannot update order with status: %s", order.getStatus()), HttpStatus.BAD_REQUEST);
+                    String.format("Cannot replace order with status: %s", order.getStatus()), HttpStatus.BAD_REQUEST);
         }
     }
 

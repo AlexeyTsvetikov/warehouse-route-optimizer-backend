@@ -58,8 +58,8 @@ public class CategoryController {
     @PutMapping("/{id}")
     @Operation(summary = "Полная замена категории")
     @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER')")
-    public CategoryResponse update(@PathVariable Long id, @Valid @RequestBody CategoryRequest request) {
-        return categoryService.update(id, request);
+    public CategoryResponse replace(@PathVariable Long id, @Valid @RequestBody CategoryRequest request) {
+        return categoryService.replace(id, request);
     }
 
     @PatchMapping("/{id}")

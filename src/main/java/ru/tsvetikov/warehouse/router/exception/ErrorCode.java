@@ -14,7 +14,13 @@ public enum ErrorCode {
     CATEGORY_NAME_BLANK(HttpStatus.BAD_REQUEST, "Category name must not be blank"),
     CATEGORY_NAME_DUPLICATE(HttpStatus.CONFLICT, "Category with this name already exists"),
     CATEGORY_ALREADY_DELETED(HttpStatus.CONFLICT, "Category is already deleted"),
-    CATEGORY_ALREADY_ACTIVE(HttpStatus.CONFLICT, "Category is already active");
+    CATEGORY_ALREADY_ACTIVE(HttpStatus.CONFLICT, "Category is already active"),
+
+    LOCATION_NOT_FOUND(HttpStatus.NOT_FOUND, "Location not found"),
+    LOCATION_CODE_BLANK(HttpStatus.BAD_REQUEST, "Location code must not be blank"),
+    LOCATION_CODE_DUPLICATE(HttpStatus.CONFLICT, "Location with this code already exists"),
+    LOCATION_ALREADY_DELETED(HttpStatus.CONFLICT, "Location is already deleted"),
+    LOCATION_ALREADY_ACTIVE(HttpStatus.CONFLICT, "Location is already active");
 
     private final HttpStatus status;
     private final String defaultMessage;
