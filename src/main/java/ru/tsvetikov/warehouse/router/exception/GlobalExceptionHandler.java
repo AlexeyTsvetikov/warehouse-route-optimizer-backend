@@ -1,15 +1,18 @@
 package ru.tsvetikov.warehouse.router.exception;
 
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.MessageSourceResolvable;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.mapping.PropertyReferenceException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.validation.FieldError;
+import org.springframework.validation.method.ParameterValidationResult;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.HandlerMethodValidationException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
 import java.time.Instant;
@@ -27,7 +30,9 @@ public class GlobalExceptionHandler {
         return build(code, ex.getMessage());
     }
 
-    /** Legacy — удалить после миграции всех сервисов на BusinessException. */
+    /**
+     * Legacy — удалить после миграции всех сервисов на BusinessException.
+     */
     @ExceptionHandler(AppException.class)
     public ProblemDetail handleApp(AppException ex) {
         log.error("Legacy AppException: status={}, message={}", ex.getStatus(), ex.getMessage());
@@ -72,6 +77,30 @@ public class GlobalExceptionHandler {
 
         ProblemDetail pd = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST,
                 "Validation failed for one or more fields");
+        pd.setTitle(ErrorCode.VALIDATION_FAILED.name());
+        pd.setProperty("code", ErrorCode.VALIDATION_FAILED.name());
+        pd.setProperty("errors", errors);
+        pd.setProperty("timestamp", Instant.now());
+        return pd;
+    }
+
+    @ExceptionHandler(HandlerMethodValidationException.class)
+    public ProblemDetail handleHandlerMethodValidation(HandlerMethodValidationException ex) {
+        Map<String, String> errors = new LinkedHashMap<>();
+
+        for (ParameterValidationResult result : ex.getParameterValidationResults()) {
+            String paramName = result.getMethodParameter().getParameterName();
+
+            if (!result.getResolvableErrors().isEmpty()) {
+                MessageSourceResolvable error = result.getResolvableErrors().getFirst();
+                errors.put(paramName, error.getDefaultMessage());
+            }
+        }
+
+        log.warn("Request parameter validation failed: {}", errors);
+
+        ProblemDetail pd = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST,
+                "Validation failed for one or more request parameters");
         pd.setTitle(ErrorCode.VALIDATION_FAILED.name());
         pd.setProperty("code", ErrorCode.VALIDATION_FAILED.name());
         pd.setProperty("errors", errors);

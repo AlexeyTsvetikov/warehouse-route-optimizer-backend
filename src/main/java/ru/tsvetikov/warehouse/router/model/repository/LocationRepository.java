@@ -18,10 +18,13 @@ import java.util.Optional;
 public interface LocationRepository extends JpaRepository<Location, Long> {
 
     boolean existsByCodeIgnoreCase(String code);
+
     boolean existsByCodeIgnoreCaseAndIdNot(String code, Long id);
 
     Page<Location> findAllByIsActiveTrue(Pageable pageable);
+
     Optional<Location> findByIdAndIsActiveTrue(Long id);
+
     Optional<Location> findByCodeIgnoreCaseAndIsActiveTrue(String code);
 
     @Query("SELECT l FROM Location l WHERE (LOWER(l.code) LIKE LOWER(CONCAT('%', :query, '%')) " +
@@ -29,5 +32,6 @@ public interface LocationRepository extends JpaRepository<Location, Long> {
     Page<Location> searchActive(@Param("query") String query, Pageable pageable);
 
     List<Location> findByType(LocationType locationType);
+
     List<Location> findByCodeInIgnoreCase(Collection<String> codes);
 }

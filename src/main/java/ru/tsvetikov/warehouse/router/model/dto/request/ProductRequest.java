@@ -7,11 +7,12 @@ import jakarta.validation.constraints.Size;
 
 public record ProductRequest(
         @NotBlank @Size(max = 100) String sku,
-        @NotBlank String name,
+        @NotBlank @Size(max = 255) String name,
         @Size(max = 1000) String description,
         @Positive Double weight,
         @Positive Double width,
         @Positive Double height,
         @Positive Double depth,
-        @NotBlank String categoryName
-) {}
+        @NotBlank @Size(max = 100) String categoryName
+) {
+}

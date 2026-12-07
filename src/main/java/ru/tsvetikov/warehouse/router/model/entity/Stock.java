@@ -1,6 +1,5 @@
 package ru.tsvetikov.warehouse.router.model.entity;
 
-import com.fasterxml.jackson.annotation.JsonBackReference;
 import jakarta.persistence.*;
 import lombok.*;
 import org.hibernate.annotations.CreationTimestamp;
@@ -26,12 +25,10 @@ public class Stock {
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "product_id", nullable = false)
-    @JsonBackReference(value = "product-stock")
     private Product product;
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "location_id", nullable = false)
-    @JsonBackReference(value = "location-stock")
     private Location location;
 
     @Builder.Default

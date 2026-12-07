@@ -1,6 +1,5 @@
 package ru.tsvetikov.warehouse.router.model.entity;
 
-import com.fasterxml.jackson.annotation.JsonManagedReference;
 import jakarta.persistence.*;
 import lombok.*;
 import org.hibernate.annotations.ColumnDefault;
@@ -45,6 +44,5 @@ public class Category {
 
     @Builder.Default
     @OneToMany(mappedBy = "category", fetch = FetchType.LAZY)
-    @JsonManagedReference(value = "category-product")
     private List<Product> products = new ArrayList<>();
 }

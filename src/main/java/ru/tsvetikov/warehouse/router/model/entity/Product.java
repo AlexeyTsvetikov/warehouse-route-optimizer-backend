@@ -1,7 +1,5 @@
 package ru.tsvetikov.warehouse.router.model.entity;
 
-import com.fasterxml.jackson.annotation.JsonBackReference;
-import com.fasterxml.jackson.annotation.JsonManagedReference;
 import jakarta.persistence.*;
 import lombok.*;
 import org.hibernate.annotations.ColumnDefault;
@@ -64,12 +62,10 @@ public class Product {
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "category_id", nullable = false)
-    @JsonBackReference(value = "category-product")
     private Category category;
 
     @Builder.Default
     @OneToMany(mappedBy = "product", fetch = FetchType.LAZY)
-    @JsonManagedReference(value = "product-stock")
     private List<Stock> stocks = new ArrayList<>();
 
 }
