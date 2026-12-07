@@ -20,7 +20,15 @@ public enum ErrorCode {
     LOCATION_CODE_BLANK(HttpStatus.BAD_REQUEST, "Location code must not be blank"),
     LOCATION_CODE_DUPLICATE(HttpStatus.CONFLICT, "Location with this code already exists"),
     LOCATION_ALREADY_DELETED(HttpStatus.CONFLICT, "Location is already deleted"),
-    LOCATION_ALREADY_ACTIVE(HttpStatus.CONFLICT, "Location is already active");
+    LOCATION_ALREADY_ACTIVE(HttpStatus.CONFLICT, "Location is already active"),
+
+    PRODUCT_NOT_FOUND(HttpStatus.NOT_FOUND, "Product not found"),
+    PRODUCT_SKU_BLANK(HttpStatus.BAD_REQUEST, "Product sku must not be blank"),
+    PRODUCT_SKU_DUPLICATE(HttpStatus.CONFLICT, "Product with this sku already exists"),
+    PRODUCT_ALREADY_DELETED(HttpStatus.CONFLICT, "Product is already deleted"),
+    PRODUCT_ALREADY_ACTIVE(HttpStatus.CONFLICT, "Product is already active");
+
+
 
     private final HttpStatus status;
     private final String defaultMessage;

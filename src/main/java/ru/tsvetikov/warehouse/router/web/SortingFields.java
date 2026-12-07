@@ -10,4 +10,7 @@ public final class SortingFields {
 
     public static final Set<String> LOCATION = Set.of("id", "code", "type", "createdAt");
     public static final String LOCATION_DEFAULT = "code";
+
+    public static final Set<String> PRODUCT = Set.of("id", "name", "sku", "createdAt");
+    public static final String PRODUCT_DEFAULT = "sku";
 }

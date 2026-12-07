@@ -23,9 +23,15 @@ public interface ProductRepository extends JpaRepository<Product, Long> {
     @EntityGraph(attributePaths = {"category"})
     Page<Product> findAllByIsActiveTrue(Pageable pageable);
 
-    Optional<Product> findBySkuIgnoreCase(String sku);
-    
+    @EntityGraph(attributePaths = {"category"})
+    Optional<Product> findBySkuIgnoreCaseAndIsActiveTrue(String sku);
+
+    @EntityGraph(attributePaths = {"category"})
+    Optional<Product> findByIdAndIsActiveTrue(Long id);
+
     boolean existsBySkuIgnoreCase(String sku);
+
+    boolean existsBySkuIgnoreCaseAndIdNot(String sku, Long id);
 
     @EntityGraph(attributePaths = {"category"})
     Page<Product> findByCategoryIdAndIsActiveTrue(Long categoryId, Pageable pageable);
@@ -34,4 +40,12 @@ public interface ProductRepository extends JpaRepository<Product, Long> {
     @Query("SELECT p FROM Product p WHERE p.isActive = true AND (LOWER(p.sku) LIKE LOWER(CONCAT('%', :query, '%')) " +
            "OR LOWER(p.name) LIKE LOWER(CONCAT('%', :query, '%')))")
     Page<Product> searchActive(@Param("query") String query, Pageable pageable);
+
+    @EntityGraph(attributePaths = {"category"})
+    @Query("SELECT p FROM Product p WHERE p.category.id = :categoryId AND p.isActive = true " +
+           "AND (LOWER(p.name) LIKE LOWER(CONCAT('%', :query, '%')) " +
+           "OR LOWER(p.sku) LIKE LOWER(CONCAT('%', :query, '%')))")
+    Page<Product> searchActiveByCategoryId(@Param("categoryId") Long categoryId,
+                                           @Param("query") String query,
+                                           Pageable pageable);
 }

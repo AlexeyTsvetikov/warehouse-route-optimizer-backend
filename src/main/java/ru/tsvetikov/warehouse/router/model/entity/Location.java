@@ -1,6 +1,5 @@
 package ru.tsvetikov.warehouse.router.model.entity;
 
-import com.fasterxml.jackson.annotation.JsonManagedReference;
 import jakarta.persistence.*;
 import jakarta.persistence.Table;
 import lombok.*;
@@ -72,6 +71,5 @@ public class Location {
 
     @Builder.Default
     @OneToMany(mappedBy = "location", fetch = FetchType.LAZY)
-    @JsonManagedReference(value = "location-stock")
     private List<Stock> stocks = new ArrayList<>();
 }
