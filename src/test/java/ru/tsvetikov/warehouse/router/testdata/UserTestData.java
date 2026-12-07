@@ -1,8 +1,10 @@
 package ru.tsvetikov.warehouse.router.testdata;
 
+import ru.tsvetikov.warehouse.router.model.dto.request.ChangePasswordRequest;
+import ru.tsvetikov.warehouse.router.model.dto.request.UserPatchRequest;
 import ru.tsvetikov.warehouse.router.model.entity.User;
 import ru.tsvetikov.warehouse.router.model.dto.request.UserCreateRequest;
-import ru.tsvetikov.warehouse.router.model.dto.request.UserUpdateRequest;
+import ru.tsvetikov.warehouse.router.model.dto.request.UserPutRequest;
 import ru.tsvetikov.warehouse.router.model.dto.response.UserResponse;
 import ru.tsvetikov.warehouse.router.model.enums.Role;
 
@@ -21,13 +23,13 @@ public final class UserTestData {
                 "Lastname", Role.PICKER);
     }
 
-    public static UserUpdateRequest updateRequest() {
-        return new UserUpdateRequest("username", "Firstname",
+    public static UserPutRequest updateRequest() {
+        return new UserPutRequest("username", "Firstname",
                 "Lastname", Role.PICKER);
     }
 
-    public static UserUpdateRequest updateRequest(String username) {
-        return new UserUpdateRequest(username, "Firstname",
+    public static UserPutRequest updateRequest(String username) {
+        return new UserPutRequest(username, "Firstname",
                 "Lastname", Role.PICKER);
     }
 
@@ -44,5 +46,17 @@ public final class UserTestData {
     public static UserResponse response() {
         return new UserResponse(1L, "username", "Firstname", "Lastname", Role.PICKER,
                 0.0, 0.0);
+    }
+
+    public static UserPatchRequest patchUsername(String username) {
+        return new UserPatchRequest(username, null, null, null);
+    }
+
+    public static UserPatchRequest patchFirstName(String firstName) {
+        return new UserPatchRequest(null, firstName, null, null);
+    }
+
+    public static ChangePasswordRequest changePasswordRequest() {
+        return new ChangePasswordRequest("oldPassword", "newPassword");
     }
 }

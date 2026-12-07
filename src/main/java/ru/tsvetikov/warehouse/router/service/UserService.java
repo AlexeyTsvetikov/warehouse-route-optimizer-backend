@@ -1,25 +1,26 @@
 package ru.tsvetikov.warehouse.router.service;
 
 import lombok.RequiredArgsConstructor;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
-import org.springframework.data.domain.Sort;
-import org.springframework.http.HttpStatus;
-import org.springframework.security.core.Authentication;
-import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import ru.tsvetikov.warehouse.router.exception.AppException;
+import ru.tsvetikov.warehouse.router.exception.BusinessException;
+import ru.tsvetikov.warehouse.router.model.dto.request.UserPatchRequest;
+import ru.tsvetikov.warehouse.router.model.dto.request.UserPutRequest;
 import ru.tsvetikov.warehouse.router.model.entity.User;
 import ru.tsvetikov.warehouse.router.model.repository.UserRepository;
 import ru.tsvetikov.warehouse.router.model.dto.request.ChangePasswordRequest;
 import ru.tsvetikov.warehouse.router.model.dto.request.UserCreateRequest;
-import ru.tsvetikov.warehouse.router.model.dto.request.UserUpdateRequest;
 import ru.tsvetikov.warehouse.router.model.dto.response.UserResponse;
 import ru.tsvetikov.warehouse.router.model.enums.Role;
 import ru.tsvetikov.warehouse.router.model.mapper.UserMapper;
-import ru.tsvetikov.warehouse.router.utils.PaginationUtils;
+
+import java.util.Locale;
+
+import static ru.tsvetikov.warehouse.router.exception.ErrorCode.*;
 
 
 @Service
@@ -31,66 +32,77 @@ public class UserService {
 
     @Transactional
     public UserResponse create(UserCreateRequest request) {
-        String formattedUsername = formatUsername(request.username());
-        checkUsernameUniqueness(formattedUsername);
+        String username = normalizeUsername(request.username());
+        checkUsernameUniqueness(username);
 
         User user = userMapper.toEntity(request);
-        user.setUsername(formattedUsername);
+        user.setUsername(username);
         user.setPasswordHash(passwordEncoder.encode(request.password()));
 
-        User saved = userRepository.save(user);
-        return userMapper.toResponseDto(saved);
+        return saveOrThrowDuplicate(user, username);
     }
 
     @Transactional(readOnly = true)
     public UserResponse getById(Long id) {
-        User user = findUserOrThrow(id);
+        User user = userRepository.findByIdAndIsActiveTrue(id)
+                .orElseThrow(() -> new BusinessException(USER_NOT_FOUND,
+                        String.format("User with id %d not found", id)));
         return userMapper.toResponseDto(user);
     }
 
     @Transactional(readOnly = true)
-    public Page<UserResponse> getAll(Integer page, Integer perPage,
-                                     String sort, Sort.Direction order) {
-        Pageable pageRequest = PaginationUtils.getPageRequest(page, perPage, sort, order);
-        return userRepository.findAllByIsActiveTrue(pageRequest)
-                .map(userMapper::toResponseDto);
-    }
+    public Page<UserResponse> getAll(Role role, String query, Pageable pageable) {
+        boolean hasRole = role != null;
+        boolean hasQuery = query != null && !query.isBlank();
 
-    @Transactional(readOnly = true)
-    public Page<UserResponse> getByRole(Role role, int page, int size, String sort, Sort.Direction order) {
-        Pageable pageable = PaginationUtils.getPageRequest(page, size, sort, order);
-        Page<User> users = userRepository.searchActiveByRole(role, pageable);
-        return users.map(userMapper::toResponseDto);
-    }
-
-    @Transactional(readOnly = true)
-    public Page<UserResponse> search(String query, int page, int size, String sort, Sort.Direction order) {
-        Pageable pageable = PaginationUtils.getPageRequest(page, size, sort, order);
-        Page<User> users = userRepository.searchActive(query, pageable);
-        return users.map(userMapper::toResponseDto);
+        Page<User> page;
+        if (hasRole && hasQuery) {
+            page = userRepository.searchActiveByRoleAndQuery(role, query.trim(), pageable);
+        } else if (hasRole) {
+            page = userRepository.searchActiveByRole(role, pageable);
+        } else if (hasQuery) {
+            page = userRepository.searchActive(query.trim(), pageable);
+        } else {
+            page = userRepository.findAllByIsActiveTrue(pageable);
+        }
+        return page.map(userMapper::toResponseDto);
     }
 
     @Transactional(readOnly = true)
     public User getUserEntityByUserName(String username) {
-        return userRepository.findByUsername(username)
-                .orElseThrow(() -> new AppException(
-                        String.format("User with username '%s' not found", username), HttpStatus.NOT_FOUND));
+        return userRepository.findByUsernameAndIsActiveTrue(username)
+                .orElseThrow(() -> new BusinessException(USER_NOT_FOUND,
+                        String.format("User with username '%s' not found", username)));
     }
 
     @Transactional
-    public UserResponse update(Long id, UserUpdateRequest request) {
-        User user = findUserOrThrow(id);
+    public UserResponse replace(Long id, UserPutRequest request) {
+        User user = findActiveUserOrThrow(id);
+        String username = normalizeUsername(request.username());
 
-        if (request.username() != null && !request.username().equalsIgnoreCase(user.getUsername())) {
-            String formattedUsername = formatUsername(request.username());
-            checkUsernameUniqueness(formattedUsername);
-            user.setUsername(formattedUsername);
+        if (!username.equals(user.getUsername())) {
+            checkUsernameUniquenessForUpdate(username, id);
+            user.setUsername(username);
         }
 
-        userMapper.updateEntityFromDto(request, user);
+        userMapper.updateEntityFromPut(request, user);
+        return saveOrThrowDuplicate(user, username);
+    }
 
-        User updated = userRepository.save(user);
-        return userMapper.toResponseDto(updated);
+    @Transactional
+    public UserResponse patch(Long id, UserPatchRequest request) {
+        User user = findActiveUserOrThrow(id);
+
+        if (request.username() != null) {
+            String username = normalizeUsername(request.username());
+            if (!username.equals(user.getUsername())) {
+                checkUsernameUniquenessForUpdate(username, id);
+                user.setUsername(username);
+            }
+        }
+
+        userMapper.updateEntityFromPatch(request, user);
+        return saveOrThrowDuplicate(user, user.getUsername());
     }
 
     @Transactional
@@ -98,7 +110,8 @@ public class UserService {
         User user = findUserOrThrow(id);
 
         if (!user.getIsActive()) {
-            throw new AppException("User is already deleted", HttpStatus.CONFLICT);
+            throw new BusinessException(USER_ALREADY_DELETED,
+                    String.format("User with id %d is already deleted", id));
         }
 
         user.setIsActive(false);
@@ -110,19 +123,19 @@ public class UserService {
         User user = findUserOrThrow(id);
 
         if (user.getIsActive()) {
-            throw new AppException("User is already active", HttpStatus.CONFLICT);
+            throw new BusinessException(USER_ALREADY_ACTIVE,
+                    String.format("User with id %d is already active", id));
         }
 
         user.setIsActive(true);
-        userRepository.save(user);
-        return userMapper.toResponseDto(user);
+        return userMapper.toResponseDto(userRepository.save(user));
     }
 
     @Transactional
-    public void changePasswordForCurrentUser(ChangePasswordRequest request) {
-        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-        User user = userRepository.findByUsername(auth.getName())
-                .orElseThrow(() -> new AppException("User not found", HttpStatus.NOT_FOUND));
+    public void changePasswordForCurrentUser(String username, ChangePasswordRequest request) {
+        User user = userRepository.findByUsername(username)
+                .orElseThrow(() -> new BusinessException(USER_NOT_FOUND,
+                        String.format("User with username '%s' not found", username)));
         applyNewPassword(user, request);
     }
 
@@ -141,29 +154,56 @@ public class UserService {
 
     private User findUserOrThrow(Long id) {
         return userRepository.findById(id)
-                .orElseThrow(() -> new AppException(
-                        String.format("User with id: %s not found", id), HttpStatus.NOT_FOUND));
+                .orElseThrow(() -> new BusinessException(USER_NOT_FOUND,
+                        String.format("User with id %d not found", id)));
+    }
+
+    private User findActiveUserOrThrow(Long id) {
+        User user = findUserOrThrow(id);
+        if (!user.getIsActive()) {
+            throw new BusinessException(USER_ALREADY_DELETED,
+                    String.format("User with id %d is deleted. Use activate to restore it.", id));
+        }
+        return user;
     }
 
     private void applyNewPassword(User user, ChangePasswordRequest request) {
         if (!passwordEncoder.matches(request.oldPassword(), user.getPasswordHash())) {
-            throw new AppException("Старый пароль неверен", HttpStatus.CONFLICT);
+            throw new BusinessException(USER_INVALID_OLD_PASSWORD, "Old password is incorrect");
         }
         user.setPasswordHash(passwordEncoder.encode(request.newPassword()));
         userRepository.save(user);
     }
 
-    private String formatUsername(String username) {
-        if (username == null || username.isBlank()) {
-            throw new AppException("Username must not be blank", HttpStatus.BAD_REQUEST);
+    private UserResponse saveOrThrowDuplicate(User user, String usernameForMessage) {
+        User saved;
+        try {
+            saved = userRepository.saveAndFlush(user);
+        } catch (DataIntegrityViolationException e) {
+            throw new BusinessException(USER_USERNAME_DUPLICATE,
+                    String.format("User with username '%s' already exists", usernameForMessage));
         }
-        return username.toLowerCase();
+        return userMapper.toResponseDto(saved);
+    }
+
+    private String normalizeUsername(String username) {
+        if (username == null || username.isBlank()) {
+            throw new BusinessException(USER_USERNAME_BLANK);
+        }
+        return username.trim().toLowerCase(Locale.ROOT);
     }
 
     private void checkUsernameUniqueness(String username) {
         if (userRepository.existsByUsernameIgnoreCase(username)) {
-            throw new AppException(
-                    String.format("User with username '%s' already exists", username), HttpStatus.CONFLICT);
+            throw new BusinessException(USER_USERNAME_DUPLICATE,
+                    String.format("User with username '%s' already exists", username));
+        }
+    }
+
+    private void checkUsernameUniquenessForUpdate(String username, Long id) {
+        if (userRepository.existsByUsernameIgnoreCaseAndIdNot(username, id)) {
+            throw new BusinessException(USER_USERNAME_DUPLICATE,
+                    String.format("User with username '%s' already exists", username));
         }
     }
 }

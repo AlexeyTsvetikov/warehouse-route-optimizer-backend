@@ -14,10 +14,13 @@ import java.util.Optional;
 @Repository
 public interface UserRepository extends JpaRepository<User, Long> {
     boolean existsByUsernameIgnoreCase(String username);
-
-    Page<User> findAllByIsActiveTrue(Pageable pageable);
+    boolean existsByUsernameIgnoreCaseAndIdNot(String username, Long id);
 
     Optional<User> findByUsername(String username);
+    Optional<User> findByIdAndIsActiveTrue(Long id);
+    Optional<User> findByUsernameAndIsActiveTrue(String username);
+
+    Page<User> findAllByIsActiveTrue(Pageable pageable);
 
     @Query("SELECT u FROM User u WHERE u.isActive = true AND " +
            "(LOWER(u.username) LIKE LOWER(CONCAT('%', :query, '%')) OR " +
@@ -27,4 +30,12 @@ public interface UserRepository extends JpaRepository<User, Long> {
 
     @Query("SELECT u FROM User u WHERE u.isActive = true AND u.role = :role")
     Page<User> searchActiveByRole(@Param("role") Role role, Pageable pageable);
+
+    @Query("SELECT u FROM User u WHERE u.isActive = true AND u.role = :role AND " +
+           "(LOWER(u.username) LIKE LOWER(CONCAT('%', :query, '%')) OR " +
+           "LOWER(u.firstName) LIKE LOWER(CONCAT('%', :query, '%')) OR " +
+           "LOWER(u.lastName) LIKE LOWER(CONCAT('%', :query, '%')))")
+    Page<User> searchActiveByRoleAndQuery(@Param("role") Role role,
+                                          @Param("query") String query,
+                                          Pageable pageable);
 }
