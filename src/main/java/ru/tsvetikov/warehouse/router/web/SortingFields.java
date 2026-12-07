@@ -13,4 +13,7 @@ public final class SortingFields {
 
     public static final Set<String> PRODUCT = Set.of("id", "name", "sku", "createdAt");
     public static final String PRODUCT_DEFAULT = "sku";
+
+    public static final Set<String> USER = Set.of("id", "username", "firstName", "lastName", "role", "createdAt");
+    public static final String USER_DEFAULT = "username";
 }

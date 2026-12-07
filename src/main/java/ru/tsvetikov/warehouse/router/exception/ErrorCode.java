@@ -26,8 +26,14 @@ public enum ErrorCode {
     PRODUCT_SKU_BLANK(HttpStatus.BAD_REQUEST, "Product sku must not be blank"),
     PRODUCT_SKU_DUPLICATE(HttpStatus.CONFLICT, "Product with this sku already exists"),
     PRODUCT_ALREADY_DELETED(HttpStatus.CONFLICT, "Product is already deleted"),
-    PRODUCT_ALREADY_ACTIVE(HttpStatus.CONFLICT, "Product is already active");
+    PRODUCT_ALREADY_ACTIVE(HttpStatus.CONFLICT, "Product is already active"),
 
+    USER_NOT_FOUND(HttpStatus.NOT_FOUND, "User not found"),
+    USER_USERNAME_BLANK(HttpStatus.BAD_REQUEST, "Username must not be blank"),
+    USER_USERNAME_DUPLICATE(HttpStatus.CONFLICT, "User with this username already exists"),
+    USER_ALREADY_DELETED(HttpStatus.CONFLICT, "User is already deleted"),
+    USER_ALREADY_ACTIVE(HttpStatus.CONFLICT, "User is already active"),
+    USER_INVALID_OLD_PASSWORD(HttpStatus.CONFLICT, "Invalid old password");
 
 
     private final HttpStatus status;
