@@ -50,7 +50,7 @@ class CustomUserDetailsServiceTest {
     @EnumSource(Role.class)
     void shouldMapAllRoles(Role role) {
         String username = "username";
-        // Предполагается, что в entityBuilder можно передать роль
+
         User entity = UserTestData.entityBuilder().role(role).build();
 
         when(userRepository.findByUsername(username)).thenReturn(Optional.of(entity));

@@ -21,6 +21,4 @@ public interface OrderItemRepository extends JpaRepository<OrderItem, Long> {
     boolean existsByOrderIdAndProductId(Long orderId, Long productId);
 
     Optional<OrderItem> findByOrderAndProduct(Order order, Product product);
-
-    Long id(Long id);
 }

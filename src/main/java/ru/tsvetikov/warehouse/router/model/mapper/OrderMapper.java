@@ -19,7 +19,7 @@ public interface OrderMapper {
 
     OrderResponse toResponseDto(Order order);
 
-    @BeanMapping(nullValuePropertyMappingStrategy = NullValuePropertyMappingStrategy.IGNORE)
+    @BeanMapping(nullValuePropertyMappingStrategy = NullValuePropertyMappingStrategy.SET_TO_NULL)
     @Mapping(target = "id", ignore = true)
     @Mapping(target = "orderNumber", ignore = true)
     @Mapping(target = "status", ignore = true)
@@ -27,5 +27,5 @@ public interface OrderMapper {
     @Mapping(target = "completedAt", ignore = true)
     @Mapping(target = "orderItems", ignore = true)
     @Mapping(target = "warehouseTasks", ignore = true)
-    void updateEntityFromDto(OrderRequest orderRequest, @MappingTarget Order order);
+    void updateEntityFromPut(OrderRequest orderRequest, @MappingTarget Order order);
 }

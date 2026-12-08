@@ -5,12 +5,10 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
-import org.springframework.data.domain.Sort;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import ru.tsvetikov.warehouse.router.event.OrderItemCompletedEvent;
-import ru.tsvetikov.warehouse.router.exception.AppException;
+import ru.tsvetikov.warehouse.router.exception.BusinessException;
 import ru.tsvetikov.warehouse.router.model.entity.Order;
 import ru.tsvetikov.warehouse.router.model.entity.OrderItem;
 import ru.tsvetikov.warehouse.router.model.entity.Product;
@@ -20,7 +18,8 @@ import ru.tsvetikov.warehouse.router.model.dto.response.OrderItemResponse;
 import ru.tsvetikov.warehouse.router.model.enums.OrderStatus;
 import ru.tsvetikov.warehouse.router.model.enums.OrderType;
 import ru.tsvetikov.warehouse.router.model.mapper.OrderItemMapper;
-import ru.tsvetikov.warehouse.router.utils.PaginationUtils;
+
+import static ru.tsvetikov.warehouse.router.exception.ErrorCode.*;
 
 
 @Slf4j
@@ -34,9 +33,15 @@ public class OrderItemService {
     private final ApplicationEventPublisher eventPublisher;
     private final OrderQueryService orderQueryService;
 
+
     @Transactional
     public OrderItemResponse create(String orderNumber, OrderItemRequest request) {
         Order order = findOrderByNumberOrThrow(orderNumber);
+        return create(order, request);
+    }
+
+    @Transactional
+    public OrderItemResponse create(Order order, OrderItemRequest request) {
         validateOrderCanBeModified(order);
 
         Product product = findProductBySkuOrThrow(request.productSku());
@@ -62,28 +67,22 @@ public class OrderItemService {
     }
 
     @Transactional(readOnly = true)
-    public Page<OrderItemResponse> getByOrder(String orderNumber, Integer page, Integer perPage,
-                                              String sort, Sort.Direction orderDirection) {
+    public Page<OrderItemResponse> getByOrder(String orderNumber, Pageable pageable) {
         Order order = findOrderByNumberOrThrow(orderNumber);
-
-        Pageable pageRequest = PaginationUtils.getPageRequest(page, perPage, sort, orderDirection);
-        Page<OrderItem> items = orderItemRepository.findByOrderId(order.getId(), pageRequest);
-
-        return items.map(orderItemMapper::toResponseDto);
+        return orderItemRepository.findByOrderId(order.getId(), pageable)
+                .map(orderItemMapper::toResponseDto);
     }
 
     @Transactional
-    public OrderItemResponse update(String orderNumber, Long id, OrderItemRequest request) {
+    public OrderItemResponse replace(String orderNumber, Long id, OrderItemRequest request) {
         OrderItem item = findOrderItemOrThrow(id);
         Order order = findOrderByNumberOrThrow(orderNumber);
 
         validateOrderItemBelongsToOrder(item, orderNumber);
         validateOrderCanBeModified(item.getOrder());
 
-        boolean productChanged = request.productSku() != null
-                                 && !request.productSku().equals(item.getProduct().getSku());
-        boolean quantityChanged = request.quantity() != null
-                                  && !request.quantity().equals(item.getQuantity());
+        boolean productChanged = request.productSku() != null && !request.productSku().equals(item.getProduct().getSku());
+        boolean quantityChanged = request.quantity() != null && !request.quantity().equals(item.getQuantity());
 
         if (productChanged) {
             Product newProduct = findProductBySkuOrThrow(request.productSku());
@@ -93,7 +92,7 @@ public class OrderItemService {
 
         if (quantityChanged) {
             if (request.quantity() <= 0) {
-                throw new AppException("Quantity must be positive", HttpStatus.BAD_REQUEST);
+                throw new BusinessException(ORDER_ITEM_INVALID_QUANTITY, "Quantity must be positive");
             }
             item.setQuantity(request.quantity());
         }
@@ -102,7 +101,7 @@ public class OrderItemService {
             stockService.checkAvailability(item.getProduct().getSku(), item.getQuantity());
         }
 
-        orderItemMapper.updateEntityFromDto(request, item);
+        orderItemMapper.updateEntityFromPut(request, item);
         OrderItem updated = orderItemRepository.save(item);
         return orderItemMapper.toResponseDto(updated);
     }
@@ -110,19 +109,16 @@ public class OrderItemService {
     @Transactional
     public void delete(String orderNumber, Long id) {
         OrderItem item = findOrderItemOrThrow(id);
-
         validateOrderItemBelongsToOrder(item, orderNumber);
         validateOrderCanBeModified(item.getOrder());
-
         orderItemRepository.delete(item);
     }
 
     @Transactional
     public void addCollectedQuantity(Order order, Product product, int quantityToAdd) {
         OrderItem orderItem = orderItemRepository.findByOrderAndProduct(order, product)
-                .orElseThrow(() -> new AppException(
-                        "OrderItem not found for order " + order.getOrderNumber() +
-                        " and product " + product.getSku(), HttpStatus.NOT_FOUND));
+                .orElseThrow(() -> new BusinessException(ORDER_ITEM_NOT_FOUND,
+                        String.format("OrderItem not found for order %s and product %s", order.getOrderNumber(), product.getSku())));
 
         int newCollected = orderItem.getCollectedQuantity() + quantityToAdd;
         setCollectedQuantity(order.getOrderNumber(), orderItem.getId(), newCollected);
@@ -131,7 +127,7 @@ public class OrderItemService {
     @Transactional(readOnly = true)
     public int getRemainingQuantity(Order order, Product product) {
         OrderItem orderItem = orderItemRepository.findByOrderAndProduct(order, product)
-                .orElseThrow(() -> new AppException("OrderItem not found", HttpStatus.NOT_FOUND));
+                .orElseThrow(() -> new BusinessException(ORDER_ITEM_NOT_FOUND));
         return orderItem.getQuantity() - orderItem.getCollectedQuantity();
     }
 
@@ -141,16 +137,13 @@ public class OrderItemService {
         validateOrderItemBelongsToOrder(item, orderNumber);
 
         if (collectedQuantity == null) {
-            throw new AppException("Collected quantity must not be null", HttpStatus.BAD_REQUEST);
+            throw new BusinessException(ORDER_ITEM_INVALID_QUANTITY, "Collected quantity must not be null");
         }
-
         if (collectedQuantity < 0) {
-            throw new AppException("Collected quantity cannot be negative", HttpStatus.BAD_REQUEST);
+            throw new BusinessException(ORDER_ITEM_INVALID_QUANTITY, "Collected quantity cannot be negative");
         }
-
         if (collectedQuantity > item.getQuantity()) {
-            throw new AppException(
-                    "Collected quantity cannot exceed ordered quantity", HttpStatus.BAD_REQUEST);
+            throw new BusinessException(ORDER_ITEM_QUANTITY_EXCEEDS, "Collected quantity cannot exceed ordered quantity");
         }
 
         item.setCollectedQuantity(collectedQuantity);
@@ -161,15 +154,14 @@ public class OrderItemService {
             log.info("Order item {} fully collected. Event published.", id);
         }
 
-        log.info("Updated collected quantity for item {}: {}/{}",
-                id, collectedQuantity, item.getQuantity());
+        log.info("Updated collected quantity for item {}: {}/{}", id, collectedQuantity, item.getQuantity());
         return orderItemMapper.toResponseDto(updated);
     }
 
     private OrderItem findOrderItemOrThrow(Long id) {
         return orderItemRepository.findById(id)
-                .orElseThrow(() -> new AppException(
-                        String.format("Order item with id: %s not found", id), HttpStatus.NOT_FOUND));
+                .orElseThrow(() -> new BusinessException(ORDER_ITEM_NOT_FOUND,
+                        String.format("Order item with id %d not found", id)));
     }
 
     private Order findOrderByNumberOrThrow(String orderNumber) {
@@ -182,24 +174,22 @@ public class OrderItemService {
 
     private void validateOrderCanBeModified(Order order) {
         if (order.getStatus() != OrderStatus.NEW) {
-            throw new AppException(
-                    String.format("Cannot modify order with status: %s", order.getStatus()), HttpStatus.BAD_REQUEST);
+            throw new BusinessException(ORDER_CANNOT_BE_MODIFIED,
+                    String.format("Cannot modify order with status: %s", order.getStatus()));
         }
     }
 
     private void checkProductNotInOrder(Order order, Product product) {
         if (orderItemRepository.existsByOrderIdAndProductId(order.getId(), product.getId())) {
-            throw new AppException(
-                    "Product already exists in this order", HttpStatus.CONFLICT);
+            throw new BusinessException(ORDER_ITEM_DUPLICATE);
         }
     }
 
     private void validateOrderItemBelongsToOrder(OrderItem orderItem, String expectedOrderNumber) {
         String actualOrderNumber = orderItem.getOrder().getOrderNumber();
         if (!expectedOrderNumber.equals(actualOrderNumber)) {
-            throw new AppException(
-                    String.format("Order item %d belongs to order '%s', not '%s'",
-                            orderItem.getId(), actualOrderNumber, expectedOrderNumber), HttpStatus.BAD_REQUEST);
+            throw new BusinessException(ORDER_ITEM_WRONG_ORDER,
+                    String.format("Order item %d belongs to order '%s', not '%s'", orderItem.getId(), actualOrderNumber, expectedOrderNumber));
         }
     }
 }

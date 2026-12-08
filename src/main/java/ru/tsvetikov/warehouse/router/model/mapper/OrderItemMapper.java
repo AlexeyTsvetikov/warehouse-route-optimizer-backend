@@ -20,10 +20,10 @@ public interface OrderItemMapper {
     @Mapping(target = "isFullyCollected", expression = "java(orderItem.isFullyCollected())")
     OrderItemResponse toResponseDto(OrderItem orderItem);
 
-    @BeanMapping(nullValuePropertyMappingStrategy = NullValuePropertyMappingStrategy.IGNORE)
+    @BeanMapping(nullValuePropertyMappingStrategy = NullValuePropertyMappingStrategy.SET_TO_NULL)
     @Mapping(target = "id", ignore = true)
     @Mapping(target = "order", ignore = true)
     @Mapping(target = "product", ignore = true)
     @Mapping(target = "collectedQuantity", ignore = true)
-    void updateEntityFromDto(OrderItemRequest request, @MappingTarget OrderItem orderItem);
+    void updateEntityFromPut(OrderItemRequest request, @MappingTarget OrderItem orderItem);
 }

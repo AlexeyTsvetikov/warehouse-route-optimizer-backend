@@ -33,7 +33,24 @@ public enum ErrorCode {
     USER_USERNAME_DUPLICATE(HttpStatus.CONFLICT, "User with this username already exists"),
     USER_ALREADY_DELETED(HttpStatus.CONFLICT, "User is already deleted"),
     USER_ALREADY_ACTIVE(HttpStatus.CONFLICT, "User is already active"),
-    USER_INVALID_OLD_PASSWORD(HttpStatus.CONFLICT, "Invalid old password");
+    USER_INVALID_OLD_PASSWORD(HttpStatus.CONFLICT, "Invalid old password"),
+
+    ORDER_NOT_FOUND(HttpStatus.NOT_FOUND, "Order not found"),
+    ORDER_NUMBER_GENERATION_FAILED(HttpStatus.CONFLICT, "Failed to generate unique order number"),
+    ORDER_CANNOT_BE_UPDATED(HttpStatus.BAD_REQUEST, "Order cannot be updated in current status"),
+    ORDER_CANNOT_BE_DELETED(HttpStatus.BAD_REQUEST, "Order cannot be deleted in current status"),
+    ORDER_CANNOT_BE_MODIFIED(HttpStatus.BAD_REQUEST, "Order cannot be modified in current status"),
+    ORDER_EMPTY(HttpStatus.BAD_REQUEST, "Cannot process empty order"),
+    ORDER_WRONG_STATUS(HttpStatus.BAD_REQUEST, "Order has wrong status for this action"),
+    ORDER_NOT_INBOUND(HttpStatus.BAD_REQUEST, "This operation is only for INBOUND orders"),
+    ORDER_TASKS_NOT_COMPLETED(HttpStatus.BAD_REQUEST, "Not all warehouse tasks are completed"),
+    ORDER_ALREADY_CANCELLED(HttpStatus.BAD_REQUEST, "Order is already cancelled"),
+
+    ORDER_ITEM_NOT_FOUND(HttpStatus.NOT_FOUND, "Order item not found"),
+    ORDER_ITEM_DUPLICATE(HttpStatus.CONFLICT, "Product already exists in this order"),
+    ORDER_ITEM_WRONG_ORDER(HttpStatus.BAD_REQUEST, "Order item belongs to a different order"),
+    ORDER_ITEM_INVALID_QUANTITY(HttpStatus.BAD_REQUEST, "Invalid quantity"),
+    ORDER_ITEM_QUANTITY_EXCEEDS(HttpStatus.BAD_REQUEST, "Quantity cannot exceed ordered"),;
 
 
     private final HttpStatus status;

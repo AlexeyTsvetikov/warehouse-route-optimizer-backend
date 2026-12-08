@@ -241,19 +241,7 @@ public class WarehouseTaskService {
                     HttpStatus.BAD_REQUEST);
         }
 
-        if (task.getType() == WarehouseTaskType.PICKING) {
-            Integer confirmed = task.getConfirmedQuantity() != null ? task.getConfirmedQuantity() : 0;
-            int reservedQuantity = task.getPlannedQuantity() - confirmed;
-            if (reservedQuantity > 0) {
-                stockService.releaseReserved(task.getProduct().getSku(), reservedQuantity);
-                log.info("Released reserved stock for canceled PICKING task: product {}, quantity {}",
-                        task.getProduct().getSku(), reservedQuantity);
-            }
-        }
-
-        task.setStatus(WarehouseTaskStatus.CANCELLED);
-        task.setUpdatedAt(LocalDateTime.now());
-        warehouseTaskRepository.save(task);
+        cancelTaskInternal(task);
     }
 
     @Transactional
@@ -340,6 +328,19 @@ public class WarehouseTaskService {
 
 
         return warehouseTaskMapper.toResponseDto(saved);
+    }
+
+    @Transactional
+    public void cancelTasksForOrder(String orderNumber) {
+        List<WarehouseTask> activeTasks = warehouseTaskRepository.findByOrderOrderNumberAndStatusIn(
+                orderNumber,
+                List.of(WarehouseTaskStatus.CREATED, WarehouseTaskStatus.ASSIGNED, WarehouseTaskStatus.IN_PROGRESS)
+        );
+
+        for (WarehouseTask task : activeTasks) {
+            cancelTaskInternal(task);
+        }
+        log.info("Cancelled {} active tasks for order {}", activeTasks.size(), orderNumber);
     }
 
     @Transactional(readOnly = true)
@@ -437,5 +438,21 @@ public class WarehouseTaskService {
                 orderNumber,
                 List.of(WarehouseTaskStatus.CREATED, WarehouseTaskStatus.ASSIGNED, WarehouseTaskStatus.IN_PROGRESS)
         );
+    }
+
+    private void cancelTaskInternal(WarehouseTask task) {
+        if (task.getType() == WarehouseTaskType.PICKING) {
+            Integer confirmed = task.getConfirmedQuantity() != null ? task.getConfirmedQuantity() : 0;
+            int reservedQuantity = task.getPlannedQuantity() - confirmed;
+            if (reservedQuantity > 0) {
+                stockService.releaseReserved(task.getProduct().getSku(), reservedQuantity);
+                log.info("Released reserved stock for canceled PICKING task: product {}, quantity {}",
+                        task.getProduct().getSku(), reservedQuantity);
+            }
+        }
+
+        task.setStatus(WarehouseTaskStatus.CANCELLED);
+        task.setUpdatedAt(LocalDateTime.now());
+        warehouseTaskRepository.save(task);
     }
 }

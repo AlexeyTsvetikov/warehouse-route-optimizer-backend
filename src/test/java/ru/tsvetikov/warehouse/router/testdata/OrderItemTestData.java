@@ -26,12 +26,11 @@ public final class OrderItemTestData {
     }
 
     public static OrderItemResponse response() {
-        return new OrderItemResponse(1L, "ORD-00001", "BRP-ENG-001",
-                "Поршень с шатуном", 10, 10, true);
+        return response(10, 10);
     }
 
     public static OrderItemResponse response(int quantity, int collectedQuantity) {
         return new OrderItemResponse(1L, "ORD-00001", "BRP-ENG-001",
-                "Поршень с шатуном", quantity, collectedQuantity, true);
+                "Поршень с шатуном", quantity, collectedQuantity, quantity == collectedQuantity);
     }
 }
