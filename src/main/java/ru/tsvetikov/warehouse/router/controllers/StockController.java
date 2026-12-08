@@ -6,9 +6,13 @@ import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.web.bind.annotation.*;
 import ru.tsvetikov.warehouse.router.model.dto.response.StockResponse;
 import ru.tsvetikov.warehouse.router.service.StockService;
+import ru.tsvetikov.warehouse.router.utils.PageRequestFactory;
+import ru.tsvetikov.warehouse.router.web.SortingFields;
 
 import java.util.List;
 
@@ -32,8 +36,14 @@ public class StockController {
             @RequestParam(required = false) String location,
             @RequestParam(defaultValue = "") String search,
             @RequestParam(defaultValue = "1") @Min(1) Integer page,
-            @RequestParam(defaultValue = "10") @Min(1) @Max(100) Integer perPage
+            @RequestParam(defaultValue = "10") @Min(1) @Max(100) Integer perPage,
+            @RequestParam(defaultValue = "id") String sort,
+            @RequestParam(defaultValue = "ASC") Sort.Direction order
     ) {
-        return stockService.getFiltered(location, search, page, perPage);
+        Pageable pageable = PageRequestFactory.create(
+                page, perPage, sort, order,
+                SortingFields.STOCK, SortingFields.STOCK_DEFAULT);
+
+        return stockService.getFiltered(location, search, pageable);
     }
 }

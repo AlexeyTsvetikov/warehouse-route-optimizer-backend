@@ -17,7 +17,6 @@ import java.util.Optional;
 
 public interface StockRepository extends JpaRepository<Stock, Long> {
 
-    // Основной метод для операций с блокировкой
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @EntityGraph(attributePaths = {"product", "location"})
     @Query("SELECT s FROM Stock s WHERE s.product = :product AND s.location = :location")
@@ -26,6 +25,7 @@ public interface StockRepository extends JpaRepository<Stock, Long> {
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT s FROM Stock s JOIN s.location l WHERE s.product.id = :productId " +
+           "AND l.isActive = true " +
            "AND s.quantity > s.reservedQuantity " +
            "ORDER BY (ABS(l.coordX - :fromX) + ABS(l.coordY - :fromY)) ASC")
     List<Stock> findAvailableByProductIdNearestFirst(@Param("productId") Long productId,
@@ -43,7 +43,10 @@ public interface StockRepository extends JpaRepository<Stock, Long> {
     @Query("SELECT COALESCE(SUM(s.quantity - s.reservedQuantity), 0) FROM Stock s WHERE s.product.id = :productId")
     int sumAvailableQuantityByProductId(@Param("productId") Long productId);
 
-    @Query("SELECT s FROM Stock s WHERE s.product.sku = :sku AND s.quantity > s.reservedQuantity")
+    @Query("SELECT s FROM Stock s JOIN s.location l " +
+           "WHERE s.product.sku = :sku " +
+           "AND l.isActive = true " +
+           "AND s.quantity > s.reservedQuantity")
     List<Stock> findAvailableByProductSku(@Param("sku") String sku);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)

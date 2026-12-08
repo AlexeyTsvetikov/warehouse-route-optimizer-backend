@@ -50,8 +50,15 @@ public enum ErrorCode {
     ORDER_ITEM_DUPLICATE(HttpStatus.CONFLICT, "Product already exists in this order"),
     ORDER_ITEM_WRONG_ORDER(HttpStatus.BAD_REQUEST, "Order item belongs to a different order"),
     ORDER_ITEM_INVALID_QUANTITY(HttpStatus.BAD_REQUEST, "Invalid quantity"),
-    ORDER_ITEM_QUANTITY_EXCEEDS(HttpStatus.BAD_REQUEST, "Quantity cannot exceed ordered"),;
+    ORDER_ITEM_QUANTITY_EXCEEDS(HttpStatus.BAD_REQUEST, "Quantity cannot exceed ordered"),
 
+    STOCK_NOT_FOUND(HttpStatus.NOT_FOUND, "Stock not found"),
+    STOCK_INVALID_QUANTITY(HttpStatus.BAD_REQUEST, "Quantity must be positive"),
+    STOCK_INSUFFICIENT_AVAILABLE(HttpStatus.CONFLICT, "Not enough available stock"),
+    STOCK_INSUFFICIENT_RESERVED(HttpStatus.CONFLICT, "Not enough reserved stock"),
+    STOCK_SAME_LOCATION(HttpStatus.BAD_REQUEST, "Source and destination locations cannot be same"),
+    STOCK_CONCURRENT_CONFLICT(HttpStatus.CONFLICT, "Concurrent stock operation failed. Please retry"),
+    STOCK_INCONSISTENT_STATE(HttpStatus.INTERNAL_SERVER_ERROR, "Inconsistent stock state");
 
     private final HttpStatus status;
     private final String defaultMessage;
