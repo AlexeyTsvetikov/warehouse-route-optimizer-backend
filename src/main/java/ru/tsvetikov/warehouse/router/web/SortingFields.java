@@ -22,4 +22,16 @@ public final class SortingFields {
 
     public static final Set<String> ORDER_ITEM = Set.of("id", "quantity", "collectedQuantity", "createdAt");
     public static final String ORDER_ITEM_DEFAULT = "id";
+
+    public static final Set<String> STOCK = Set.of(
+            "id",
+            "product.sku",
+            "product.name",
+            "location.code",
+            "quantity",
+            "reservedQuantity",
+            "inboundDate",
+            "updatedAt"
+    );
+    public static final String STOCK_DEFAULT = "id";
 }
