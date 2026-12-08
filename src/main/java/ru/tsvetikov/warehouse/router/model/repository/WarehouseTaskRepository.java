@@ -59,4 +59,6 @@ public interface WarehouseTaskRepository extends JpaRepository<WarehouseTask, Lo
     List<WarehouseTask> findByOrderNumberAndType(@Param("orderNumber") String orderNumber, @Param("type") WarehouseTaskType type);
 
     boolean existsByOrderOrderNumberAndStatusIn(String orderNumber, List<WarehouseTaskStatus> statuses);
+
+    List<WarehouseTask> findByOrderOrderNumberAndStatusIn(String orderNumber, List<WarehouseTaskStatus> statuses);
 }

@@ -9,6 +9,7 @@ public record OrderRequest(
         @NotNull OrderType type,
         @Size(max = 100) String customerName,
         @NotBlank @Size(max = 100) String destinationRegion,
-        @Min(1) @Max(3) Integer priority,
+        @NotNull @Min(1) @Max(3) Integer priority,
         @NotNull @Future Instant plannedDeparture
-) {}
+) {
+}

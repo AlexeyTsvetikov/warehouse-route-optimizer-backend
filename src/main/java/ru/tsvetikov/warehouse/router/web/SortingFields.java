@@ -16,4 +16,10 @@ public final class SortingFields {
 
     public static final Set<String> USER = Set.of("id", "username", "firstName", "lastName", "role", "createdAt");
     public static final String USER_DEFAULT = "username";
+
+    public static final Set<String> ORDER = Set.of("id", "orderNumber", "status", "type", "createdAt", "completedAt");
+    public static final String ORDER_DEFAULT = "orderNumber";
+
+    public static final Set<String> ORDER_ITEM = Set.of("id", "quantity", "collectedQuantity", "createdAt");
+    public static final String ORDER_ITEM_DEFAULT = "id";
 }

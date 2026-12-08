@@ -2,9 +2,12 @@ package ru.tsvetikov.warehouse.router.listener;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.context.event.EventListener;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.event.TransactionPhase;
+import org.springframework.transaction.event.TransactionalEventListener;
 import ru.tsvetikov.warehouse.router.event.OrderItemCompletedEvent;
 import ru.tsvetikov.warehouse.router.event.OrderProcessingStartedEvent;
 import ru.tsvetikov.warehouse.router.exception.AppException;
@@ -33,7 +36,8 @@ public class OrderProcessingListener {
     private final WarehouseTaskManager warehouseTaskManager;
     private final StockService  stockService;
 
-    @EventListener
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void onOrderProcessingStarted(OrderProcessingStartedEvent event) {
         String orderNumber = event.orderNumber();
         Order order = orderRepository.findByOrderNumber(orderNumber)
@@ -55,7 +59,6 @@ public class OrderProcessingListener {
                     continue;
                 }
 
-                // Сортируем по Манхеттенскому расстоянию от (0,0)
                 stocks.sort(Comparator.comparingDouble(s ->
                         Math.abs(s.getLocation().getCoordX()) +
                         Math.abs(s.getLocation().getCoordY())));
@@ -85,7 +88,6 @@ public class OrderProcessingListener {
                             orderItem.getQuantity(), product.getSku(), remaining);
                 }
             } else {
-                // RECEIVING — как раньше
                 String targetLocationCode = warehouseTaskManager.findNearestReceivingLocation(0.0, 0.0);
                 WarehouseTaskRequest request = WarehouseTaskRequest.builder()
                         .type(taskType)
@@ -99,7 +101,8 @@ public class OrderProcessingListener {
         }
     }
 
-    @EventListener
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void onOrderItemCompleted(OrderItemCompletedEvent event) {
         OrderItem orderItem = event.orderItem();
         Order order = orderItem.getOrder();
@@ -109,8 +112,12 @@ public class OrderProcessingListener {
 
         if (allCompleted) {
             try {
-                orderService.completeOrder(order.getOrderNumber());
-                log.info("Order {} fully completed!", order.getOrderNumber());
+                if (order.getType() == OrderType.INBOUND) {
+                    orderService.completeInboundOrder(order.getOrderNumber());
+                } else {
+                    orderService.completeOutboundOrder(order.getOrderNumber());
+                }
+                log.info("Order {} fully completed automatically!", order.getOrderNumber());
             } catch (Exception e) {
                 log.warn("Order {} not ready yet: {}", order.getOrderNumber(), e.getMessage());
             }

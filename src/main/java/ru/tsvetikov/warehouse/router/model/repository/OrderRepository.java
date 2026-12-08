@@ -30,4 +30,12 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
 
     @Query("SELECT MAX(o.id) FROM Order o")
     Optional<Long> findMaxId();
+
+    @Query("SELECT o FROM Order o WHERE o.status IN :statuses AND " +
+           "(LOWER(o.orderNumber) LIKE LOWER(CONCAT('%', :query, '%')) OR " +
+           "LOWER(o.customerName) LIKE LOWER(CONCAT('%', :query, '%')) OR " +
+           "LOWER(o.destinationRegion) LIKE LOWER(CONCAT('%', :query, '%')))")
+    Page<Order> searchByStatusesAndQuery(@Param("statuses") List<OrderStatus> statuses,
+                                         @Param("query") String query,
+                                         Pageable pageable);
 }
