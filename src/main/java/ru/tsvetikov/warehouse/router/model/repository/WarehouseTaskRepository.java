@@ -58,7 +58,18 @@ public interface WarehouseTaskRepository extends JpaRepository<WarehouseTask, Lo
     @Query("SELECT t FROM WarehouseTask t WHERE t.order.orderNumber = :orderNumber AND t.type = :type")
     List<WarehouseTask> findByOrderNumberAndType(@Param("orderNumber") String orderNumber, @Param("type") WarehouseTaskType type);
 
-    boolean existsByOrderOrderNumberAndStatusIn(String orderNumber, List<WarehouseTaskStatus> statuses);
-
     List<WarehouseTask> findByOrderOrderNumberAndStatusIn(String orderNumber, List<WarehouseTaskStatus> statuses);
+
+    @EntityGraph(attributePaths = {"assignedUser", "product", "sourceLocation", "targetLocation", "order"})
+    @Query("SELECT t FROM WarehouseTask t " +
+           "LEFT JOIN t.product p " +
+           "LEFT JOIN t.order o " +
+           "WHERE t.status = :status AND (" +
+           "LOWER(t.taskNumber) LIKE LOWER(CONCAT('%', :query, '%')) OR " +
+           "LOWER(p.sku) LIKE LOWER(CONCAT('%', :query, '%')) OR " +
+           "LOWER(o.orderNumber) LIKE LOWER(CONCAT('%', :query, '%')) OR " +
+           "LOWER(t.type) LIKE LOWER(CONCAT('%', :query, '%')))")
+    Page<WarehouseTask> searchByStatus(@Param("status") WarehouseTaskStatus status,
+                                       @Param("query") String query,
+                                       Pageable pageable);
 }

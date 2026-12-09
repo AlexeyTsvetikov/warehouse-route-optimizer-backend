@@ -2,15 +2,14 @@ package ru.tsvetikov.warehouse.router.service;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import ru.tsvetikov.warehouse.router.event.TaskCompletedEvent;
-import ru.tsvetikov.warehouse.router.exception.AppException;
+import ru.tsvetikov.warehouse.router.exception.BusinessException;
 import ru.tsvetikov.warehouse.router.model.dto.request.WarehouseTaskRequest;
 import ru.tsvetikov.warehouse.router.model.dto.response.WarehouseTaskResponse;
 import ru.tsvetikov.warehouse.router.model.entity.*;
@@ -18,11 +17,12 @@ import ru.tsvetikov.warehouse.router.model.enums.WarehouseTaskStatus;
 import ru.tsvetikov.warehouse.router.model.enums.WarehouseTaskType;
 import ru.tsvetikov.warehouse.router.model.mapper.WarehouseTaskMapper;
 import ru.tsvetikov.warehouse.router.model.repository.WarehouseTaskRepository;
-import ru.tsvetikov.warehouse.router.utils.PaginationUtils;
 
 import java.time.LocalDateTime;
 import java.util.Arrays;
 import java.util.List;
+
+import static ru.tsvetikov.warehouse.router.exception.ErrorCode.*;
 
 @Slf4j
 @Service
@@ -37,90 +37,167 @@ public class WarehouseTaskService {
     private final UserService userService;
     private final OrderQueryService orderQueryService;
     private final OrderItemService orderItemService;
-    private final ApplicationEventPublisher eventPublisher;
 
     @Transactional
     public WarehouseTaskResponse create(WarehouseTaskRequest request) {
-        String taskNumber = generateUniqueTaskNumber();
-        Product product = findProductBySkuOrThrow(request.productSku());
-
-        Location sourceLocation = null;
-        if (request.sourceLocationCode() != null && !request.sourceLocationCode().isBlank()) {
-            sourceLocation = findLocationByCodeOrThrow(request.sourceLocationCode());
-        }
-
-        Location targetLocation = null;
-        if (request.targetLocationCode() != null && !request.targetLocationCode().isBlank()) {
-            targetLocation = findLocationByCodeOrThrow(request.targetLocationCode());
-        }
-
-        if (request.type() == WarehouseTaskType.PICKING && sourceLocation == null) {
-            throw new AppException(
-                    "Source location is required for PICKING task", HttpStatus.BAD_REQUEST);
-        }
-        if (request.type() == WarehouseTaskType.RECEIVING && targetLocation == null) {
-            throw new AppException(
-                    "Target location is required for RECEIVING task", HttpStatus.BAD_REQUEST);
-        }
-        if (request.type() == WarehouseTaskType.MOVEMENT && (sourceLocation == null || targetLocation == null)) {
-            throw new AppException(
-                    "Both source and target locations are required for MOVEMENT task", HttpStatus.BAD_REQUEST);
-        }
+        ResolvedTaskContext ctx = resolveTaskContext(request);
 
         WarehouseTask task = new WarehouseTask();
-        task.setTaskNumber(taskNumber);
+        task.setTaskNumber(generateUniqueTaskNumber());
         task.setType(request.type());
         task.setStatus(WarehouseTaskStatus.CREATED);
         task.setPlannedQuantity(request.plannedQuantity());
         task.setConfirmedQuantity(request.confirmedQuantity());
-        task.setProduct(product);
-        task.setSourceLocation(sourceLocation);
-        task.setTargetLocation(targetLocation);
+        task.setProduct(ctx.product());
+        task.setSourceLocation(ctx.source());
+        task.setTargetLocation(ctx.target());
 
-        if (request.assignedUsername() != null && !request.assignedUsername().isBlank()) {
-            User user = findUserByUsernameOrThrow(request.assignedUsername());
-            task.setAssignedUser(user);
+        if (request.assignedUsername() != null) {
+            task.setAssignedUser(userService.getUserEntityByUserName(request.assignedUsername()));
             task.setStatus(WarehouseTaskStatus.ASSIGNED);
         }
-
-        if (request.orderNumber() != null && !request.orderNumber().isBlank()) {
-            Order order = findOrderByNumberOrThrow(request.orderNumber());
-            task.setOrder(order);
+        if (request.orderNumber() != null) {
+            task.setOrder(orderQueryService.getOrderEntityByNumber(request.orderNumber()));
         }
 
         if (task.getOrder() != null && task.getType() == WarehouseTaskType.PICKING && !request.skipReserve()) {
             stockService.reserveStockNearest(task.getProduct().getSku(), task.getPlannedQuantity(), 0.0, 0.0);
         }
 
-        WarehouseTask saved = warehouseTaskRepository.save(task);
-        return warehouseTaskMapper.toResponseDto(saved);
+        return saveOrThrowDuplicate(task);
     }
 
     @Transactional(readOnly = true)
     public WarehouseTaskResponse getById(Long id) {
+        return warehouseTaskMapper.toResponseDto(findTaskOrThrow(id));
+    }
+
+    @Transactional(readOnly = true)
+    public Page<WarehouseTaskResponse> getAll(String query, WarehouseTaskStatus status, Pageable pageable) {
+        boolean hasQuery = query != null && !query.isBlank();
+        boolean hasStatus = status != null;
+
+        Page<WarehouseTask> page;
+        if (hasQuery && hasStatus) {
+            page = warehouseTaskRepository.searchByStatus(status, query.trim(), pageable);
+        } else if (hasStatus) {
+            page = warehouseTaskRepository.findByStatus(status, pageable);
+        } else if (hasQuery) {
+            page = warehouseTaskRepository.search(query.trim(), pageable);
+        } else {
+            page = warehouseTaskRepository.findAll(pageable);
+        }
+        return page.map(warehouseTaskMapper::toResponseDto);
+    }
+
+    @Transactional
+    public WarehouseTaskResponse replace(Long id, WarehouseTaskRequest request) {
         WarehouseTask task = findTaskOrThrow(id);
-        return warehouseTaskMapper.toResponseDto(task);
+        if (task.getStatus() != WarehouseTaskStatus.CREATED) {
+            throw new BusinessException(TASK_CANNOT_BE_MODIFIED, "Cannot replace task in status: " + task.getStatus());
+        }
+
+        ResolvedTaskContext ctx = resolveTaskContext(request);
+
+        if (request.plannedQuantity() > 0 && task.getOrder() != null) {
+            int remaining = orderItemService.getRemainingQuantity(task.getOrder(), ctx.product());
+            if (request.plannedQuantity() > remaining) {
+                throw new BusinessException(TASK_INVALID_QUANTITY, "Cannot exceed remaining order quantity: " + remaining);
+            }
+        }
+
+        task.setType(request.type());
+        task.setProduct(ctx.product());
+        task.setSourceLocation(ctx.source());
+        task.setTargetLocation(ctx.target());
+        task.setPlannedQuantity(request.plannedQuantity());
+
+        if (request.assignedUsername() != null) {
+            task.setAssignedUser(userService.getUserEntityByUserName(request.assignedUsername()));
+            task.setStatus(WarehouseTaskStatus.ASSIGNED);
+        }
+
+        task.setUpdatedAt(LocalDateTime.now());
+        return warehouseTaskMapper.toResponseDto(warehouseTaskRepository.save(task));
     }
 
-    @Transactional(readOnly = true)
-    public Page<WarehouseTaskResponse> getAll(int page, int size, String sort, Sort.Direction order) {
-        Pageable pageable = PaginationUtils.getPageRequest(page, size, sort, order);
-        Page<WarehouseTask> tasks = warehouseTaskRepository.findAll(pageable);
-        return tasks.map(warehouseTaskMapper::toResponseDto);
+    @Transactional
+    public void delete(Long id) {
+        WarehouseTask task = findTaskOrThrow(id);
+        if (!List.of(WarehouseTaskStatus.CREATED, WarehouseTaskStatus.ASSIGNED, WarehouseTaskStatus.IN_PROGRESS).contains(task.getStatus())) {
+            throw new BusinessException(TASK_CANNOT_BE_MODIFIED, "Cannot cancel task in status: " + task.getStatus());
+        }
+        cancelTaskInternal(task);
     }
 
-    @Transactional(readOnly = true)
-    public Page<WarehouseTaskResponse> getByStatus(WarehouseTaskStatus status, int page, int size, String sort, Sort.Direction order) {
-        Pageable pageable = PaginationUtils.getPageRequest(page, size, sort, order);
-        Page<WarehouseTask> tasks = warehouseTaskRepository.findByStatus(status, pageable);
-        return tasks.map(warehouseTaskMapper::toResponseDto);
+    @Transactional
+    public WarehouseTaskResponse assignTask(Long id, String username) {
+        WarehouseTask task = findTaskOrThrow(id);
+        if (task.getStatus() != WarehouseTaskStatus.CREATED) {
+            throw new BusinessException(TASK_CANNOT_BE_MODIFIED, "Cannot assign task in status: " + task.getStatus());
+        }
+        task.setAssignedUser(userService.getUserEntityByUserName(username));
+        task.setStatus(WarehouseTaskStatus.ASSIGNED);
+        task.setUpdatedAt(LocalDateTime.now());
+        return warehouseTaskMapper.toResponseDto(warehouseTaskRepository.save(task));
     }
 
-    @Transactional(readOnly = true)
-    public Page<WarehouseTaskResponse> search(String query, int page, int size, String sort, Sort.Direction order) {
-        Pageable pageable = PaginationUtils.getPageRequest(page, size, sort, order);
-        Page<WarehouseTask> tasks = warehouseTaskRepository.search(query, pageable);
-        return tasks.map(warehouseTaskMapper::toResponseDto);
+    @Transactional
+    public int takeAllTasks(String username) {
+        List<WarehouseTaskResponse> tasks = getAll(null, WarehouseTaskStatus.CREATED, PageRequest.of(0, 500, Sort.by("createdAt"))).getContent();
+        int taken = 0;
+        for (WarehouseTaskResponse task : tasks) {
+            try {
+                assignTask(task.id(), username);
+                taken++;
+            } catch (BusinessException e) {
+                log.warn("Could not take task {}: {}", task.id(), e.getMessage());
+            }
+        }
+        return taken;
+    }
+
+    @Transactional
+    public WarehouseTaskResponse startTask(Long id) {
+        WarehouseTask task = findTaskOrThrow(id);
+        if (task.getStatus() != WarehouseTaskStatus.ASSIGNED) {
+            throw new BusinessException(TASK_CANNOT_BE_MODIFIED, "Cannot start task in status: " + task.getStatus());
+        }
+        task.setStatus(WarehouseTaskStatus.IN_PROGRESS);
+        task.setUpdatedAt(LocalDateTime.now());
+        return warehouseTaskMapper.toResponseDto(warehouseTaskRepository.save(task));
+    }
+
+    @Transactional
+    public WarehouseTaskResponse completeTask(Long id, Integer confirmedQuantity) {
+        WarehouseTask task = findTaskOrThrow(id);
+        if (task.getStatus() != WarehouseTaskStatus.IN_PROGRESS) {
+            throw new BusinessException(TASK_CANNOT_BE_MODIFIED, "Cannot complete task in status: " + task.getStatus());
+        }
+
+        int finalQuantity = confirmedQuantity != null ? confirmedQuantity : task.getPlannedQuantity();
+        if (finalQuantity < 0) {
+            throw new BusinessException(TASK_INVALID_QUANTITY, "Confirmed quantity cannot be negative");
+        }
+
+        task.setStatus(WarehouseTaskStatus.COMPLETED);
+        task.setConfirmedQuantity(finalQuantity);
+        task.setCompletedAt(LocalDateTime.now());
+        task.setUpdatedAt(LocalDateTime.now());
+
+        WarehouseTask saved = warehouseTaskRepository.save(task);
+        taskCompletionService.finalizeTask(saved.getId(), finalQuantity);
+
+        return warehouseTaskMapper.toResponseDto(saved);
+    }
+
+    @Transactional
+    public void cancelTasksForOrder(String orderNumber) {
+        List<WarehouseTask> activeTasks = warehouseTaskRepository.findByOrderOrderNumberAndStatusIn(
+                orderNumber, List.of(WarehouseTaskStatus.CREATED, WarehouseTaskStatus.ASSIGNED, WarehouseTaskStatus.IN_PROGRESS));
+        for (WarehouseTask task : activeTasks) {
+            cancelTaskInternal(task);
+        }
     }
 
     @Transactional(readOnly = true)
@@ -131,326 +208,66 @@ public class WarehouseTaskService {
                 .allMatch(task -> task.getStatus() == WarehouseTaskStatus.COMPLETED);
     }
 
-    @Transactional
-    public WarehouseTaskResponse update(Long id, WarehouseTaskRequest request) {
-        WarehouseTask task = findTaskOrThrow(id);
-
-        if (task.getStatus() != WarehouseTaskStatus.CREATED) {
-            throw new AppException(
-                    String.format("Cannot replace task with status: %s", task.getStatus()), HttpStatus.BAD_REQUEST);
-        }
-
-        if (request.type() != null) {
-            task.setType(request.type());
-        }
-
-        if (request.plannedQuantity() != null) {
-            if (request.plannedQuantity() <= 0) {
-                throw new AppException("Quantity must be positive", HttpStatus.BAD_REQUEST);
-            }
-            if (task.getOrder() != null && task.getProduct() != null) {
-                int remaining = orderItemService.getRemainingQuantity(task.getOrder(), task.getProduct());
-                if (request.plannedQuantity() > remaining) {
-                    throw new AppException(
-                            String.format("Cannot exceed remaining order quantity. Remaining: %d", remaining),
-                            HttpStatus.BAD_REQUEST);
-                }
-            }
-            task.setPlannedQuantity(request.plannedQuantity());
-        }
-
-        if (request.confirmedQuantity() != null) {
-            task.setConfirmedQuantity(request.confirmedQuantity());
-        }
-
-        if (request.productSku() != null && !request.productSku().isBlank()
-            && !request.productSku().equals(task.getProduct().getSku())) {
-            if (task.getOrder() != null) {
-                throw new AppException(
-                        "Cannot change product for task linked to order. Cancel this task and create a new one.",
-                        HttpStatus.BAD_REQUEST);
-            }
-            Product product = findProductBySkuOrThrow(request.productSku());
-            task.setProduct(product);
-        }
-
-        if (request.sourceLocationCode() != null && !request.sourceLocationCode().isBlank()) {
-            if (task.getSourceLocation() == null ||
-                !request.sourceLocationCode().equals(task.getSourceLocation().getCode())) {
-                Location location = findLocationByCodeOrThrow(request.sourceLocationCode());
-                task.setSourceLocation(location);
-            }
-        }
-
-        if (request.targetLocationCode() != null && !request.targetLocationCode().isBlank()) {
-            if (task.getTargetLocation() == null ||
-                !request.targetLocationCode().equals(task.getTargetLocation().getCode())) {
-                Location location = findLocationByCodeOrThrow(request.targetLocationCode());
-                task.setTargetLocation(location);
-            }
-        }
-
-        if (request.orderNumber() != null && !request.orderNumber().isBlank()) {
-            if (task.getOrder() != null &&
-                !request.orderNumber().equals(task.getOrder().getOrderNumber())) {
-                throw new AppException("Cannot change order for existing task", HttpStatus.BAD_REQUEST);
-            }
-            if (task.getOrder() == null) {
-                Order order = findOrderByNumberOrThrow(request.orderNumber());
-                task.setOrder(order);
-            }
-        }
-
-        if (request.assignedUsername() != null && !request.assignedUsername().isBlank()) {
-            User user = findUserByUsernameOrThrow(request.assignedUsername());
-            task.setAssignedUser(user);
-        }
-
-        if (task.getAssignedUser() != null) {
-            task.setStatus(WarehouseTaskStatus.ASSIGNED);
-        }
-
-        if (task.getType() == WarehouseTaskType.PICKING && task.getSourceLocation() == null) {
-            throw new AppException(
-                    "Source location is required for PICKING task", HttpStatus.BAD_REQUEST);
-        }
-        if (task.getType() == WarehouseTaskType.RECEIVING && task.getTargetLocation() == null) {
-            throw new AppException(
-                    "Target location is required for RECEIVING task", HttpStatus.BAD_REQUEST);
-        }
-        if (task.getType() == WarehouseTaskType.MOVEMENT &&
-            (task.getSourceLocation() == null || task.getTargetLocation() == null)) {
-            throw new AppException(
-                    "Both source and target locations are required for MOVEMENT task", HttpStatus.BAD_REQUEST);
-        }
-
-        task.setUpdatedAt(LocalDateTime.now());
-        WarehouseTask updated = warehouseTaskRepository.save(task);
-        return warehouseTaskMapper.toResponseDto(updated);
-    }
-
-    @Transactional
-    public void delete(Long id) {
-        WarehouseTask task = findTaskOrThrow(id);
-
-        if (task.getStatus() != WarehouseTaskStatus.CREATED &&
-            task.getStatus() != WarehouseTaskStatus.ASSIGNED &&
-            task.getStatus() != WarehouseTaskStatus.IN_PROGRESS) {
-            throw new AppException(
-                    String.format("Cannot cancel task with status: %s", task.getStatus()),
-                    HttpStatus.BAD_REQUEST);
-        }
-
-        cancelTaskInternal(task);
-    }
-
-    @Transactional
-    public WarehouseTaskResponse assignTask(Long id, String username) {
-        WarehouseTask task = findTaskOrThrow(id);
-
-        if (task.getStatus() != WarehouseTaskStatus.CREATED) {
-            throw new AppException(
-                    String.format("Cannot assign task with status: %s", task.getStatus()), HttpStatus.BAD_REQUEST);
-        }
-
-        User user = findUserByUsernameOrThrow(username);
-        task.setAssignedUser(user);
-        task.setStatus(WarehouseTaskStatus.ASSIGNED);
-        task.setUpdatedAt(LocalDateTime.now());
-
-        WarehouseTask saved = warehouseTaskRepository.save(task);
-        return warehouseTaskMapper.toResponseDto(saved);
-    }
-
-    @Transactional
-    public int takeAllTasks(String username) {
-        List<WarehouseTaskResponse> tasks = getByStatus(WarehouseTaskStatus.CREATED, 1, 500, "createdAt", Sort.Direction.ASC)
-                .getContent();
-
-        int taken = 0;
-        for (WarehouseTaskResponse task : tasks) {
-            try {
-                assignTask(task.id(), username);
-                taken++;
-            } catch (AppException e) {
-                log.warn("Could not take task {}: {}", task.id(), e.getMessage());
-            }
-        }
-
-        log.info("User {} took {} tasks", username, taken);
-        return taken;
-    }
-
-    @Transactional
-    public WarehouseTaskResponse startTask(Long id) {
-        WarehouseTask task = findTaskOrThrow(id);
-
-        if (task.getStatus() != WarehouseTaskStatus.ASSIGNED) {
-            throw new AppException(
-                    String.format("Cannot start task with status: %s", task.getStatus()), HttpStatus.BAD_REQUEST);
-        }
-
-        task.setStatus(WarehouseTaskStatus.IN_PROGRESS);
-        task.setUpdatedAt(LocalDateTime.now());
-
-        WarehouseTask saved = warehouseTaskRepository.save(task);
-        return warehouseTaskMapper.toResponseDto(saved);
-    }
-
-    @Transactional
-    public WarehouseTaskResponse completeTask(Long id, Integer confirmedQuantity) {
-        WarehouseTask task = findTaskOrThrow(id);
-
-        if (task.getStatus() != WarehouseTaskStatus.IN_PROGRESS) {
-            throw new AppException(
-                    String.format("Cannot complete task with status: %s", task.getStatus()),
-                    HttpStatus.BAD_REQUEST);
-        }
-
-        int finalQuantity = confirmedQuantity != null ? confirmedQuantity : task.getPlannedQuantity();
-
-        if (finalQuantity < 0) {
-            throw new AppException("Confirmed quantity cannot be negative", HttpStatus.BAD_REQUEST);
-        }
-
-        task.setStatus(WarehouseTaskStatus.COMPLETED);
-        task.setConfirmedQuantity(finalQuantity);
-        task.setCompletedAt(LocalDateTime.now());
-        task.setUpdatedAt(LocalDateTime.now());
-
-        updateStockForTask(task, finalQuantity);
-
-        WarehouseTask saved = warehouseTaskRepository.save(task);
-
-        // Завершаем OrderItem
-        taskCompletionService.finalizeTask(saved.getId(), finalQuantity);
-        eventPublisher.publishEvent(new TaskCompletedEvent(saved));
-
-
-        return warehouseTaskMapper.toResponseDto(saved);
-    }
-
-    @Transactional
-    public void cancelTasksForOrder(String orderNumber) {
-        List<WarehouseTask> activeTasks = warehouseTaskRepository.findByOrderOrderNumberAndStatusIn(
-                orderNumber,
-                List.of(WarehouseTaskStatus.CREATED, WarehouseTaskStatus.ASSIGNED, WarehouseTaskStatus.IN_PROGRESS)
-        );
-
-        for (WarehouseTask task : activeTasks) {
-            cancelTaskInternal(task);
-        }
-        log.info("Cancelled {} active tasks for order {}", activeTasks.size(), orderNumber);
-    }
-
     @Transactional(readOnly = true)
-    public Page<WarehouseTaskResponse> getTasksByUserAndStatus(String username, List<WarehouseTaskStatus> statuses,
-                                                               Integer page, Integer perPage, String sort,
-                                                               Sort.Direction order) {
-        User user = findUserByUsernameOrThrow(username);
-        Pageable pageRequest = PaginationUtils.getPageRequest(page, perPage, sort, order);
-
+    public Page<WarehouseTaskResponse> getTasksByUserAndStatus(String username, List<WarehouseTaskStatus> statuses, Pageable pageable) {
+        User user = userService.getUserEntityByUserName(username);
         if (statuses == null || statuses.isEmpty()) {
-            statuses = Arrays.asList(
-                    WarehouseTaskStatus.CREATED,
-                    WarehouseTaskStatus.ASSIGNED,
-                    WarehouseTaskStatus.IN_PROGRESS,
-                    WarehouseTaskStatus.COMPLETED);
+            statuses = Arrays.asList(WarehouseTaskStatus.CREATED, WarehouseTaskStatus.ASSIGNED, WarehouseTaskStatus.IN_PROGRESS, WarehouseTaskStatus.COMPLETED);
         }
+        return warehouseTaskRepository.findByAssignedUserIdAndStatusIn(user.getId(), statuses, pageable)
+                .map(warehouseTaskMapper::toResponseDto);
+    }
 
-        Page<WarehouseTask> tasks = warehouseTaskRepository.findByAssignedUserIdAndStatusIn(
-                user.getId(), statuses, pageRequest);
-        return tasks.map(warehouseTaskMapper::toResponseDto);
+    private record ResolvedTaskContext(Product product, Location source, Location target) {
+    }
+
+    private ResolvedTaskContext resolveTaskContext(WarehouseTaskRequest request) {
+        Product product = productService.getBySku(request.productSku());
+        Location source = request.sourceLocationCode() != null
+                ? locationService.getByCode(request.sourceLocationCode()) : null;
+        Location target = request.targetLocationCode() != null
+                ? locationService.getByCode(request.targetLocationCode()) : null;
+
+        validateLocationsForTaskType(request.type(), source, target);
+
+        return new ResolvedTaskContext(product, source, target);
+    }
+
+    private void validateLocationsForTaskType(WarehouseTaskType type, Location source, Location target) {
+        if (type == WarehouseTaskType.PICKING && source == null)
+            throw new BusinessException(TASK_LOCATION_REQUIRED, "Source required for PICKING");
+        if (type == WarehouseTaskType.RECEIVING && target == null)
+            throw new BusinessException(TASK_LOCATION_REQUIRED, "Target required for RECEIVING");
+        if (type == WarehouseTaskType.MOVEMENT && (source == null || target == null))
+            throw new BusinessException(TASK_LOCATION_REQUIRED, "Both required for MOVEMENT");
     }
 
     private WarehouseTask findTaskOrThrow(Long id) {
         return warehouseTaskRepository.findById(id)
-                .orElseThrow(() -> new AppException(
-                        String.format("Task with id: %s not found", id), HttpStatus.NOT_FOUND));
+                .orElseThrow(() -> new BusinessException(TASK_NOT_FOUND, String.format("Task with id %d not found", id)));
     }
 
-    private Product findProductBySkuOrThrow(String sku) {
-        return productService.getBySku(sku);
-    }
-
-    private Location findLocationByCodeOrThrow(String code) {
-        return locationService.getByCode(code);
-    }
-
-    private User findUserByUsernameOrThrow(String username) {
-        return userService.getUserEntityByUserName(username);
-    }
-
-    private Order findOrderByNumberOrThrow(String orderNumber) {
-        return orderQueryService.getOrderEntityByNumber(orderNumber);
-    }
-
-    private String generateTaskNumber() {
-        Long maxId = warehouseTaskRepository.findMaxId().orElse(0L);
-        return String.format("TASK-%05d", maxId + 1);
+    private WarehouseTaskResponse saveOrThrowDuplicate(WarehouseTask task) {
+        try {
+            return warehouseTaskMapper.toResponseDto(warehouseTaskRepository.saveAndFlush(task));
+        } catch (DataIntegrityViolationException e) {
+            throw new BusinessException(TASK_NUMBER_GENERATION_FAILED);
+        }
     }
 
     private String generateUniqueTaskNumber() {
-        String taskNumber = generateTaskNumber();
+        long maxId = warehouseTaskRepository.findMaxId().orElse(0L);
         int attempts = 0;
-        while (warehouseTaskRepository.existsByTaskNumber(taskNumber) && attempts < 3) {
-            taskNumber = generateTaskNumber();
+        while (attempts < 3) {
+            String candidate = String.format("TASK-%05d", maxId + 1 + attempts);
+            if (!warehouseTaskRepository.existsByTaskNumber(candidate)) return candidate;
             attempts++;
         }
-        if (warehouseTaskRepository.existsByTaskNumber(taskNumber)) {
-            throw new AppException("Failed to generate unique task number after 3 attempts",
-                    HttpStatus.CONFLICT);
-        }
-        return taskNumber;
-    }
-
-    private void updateStockForTask(WarehouseTask task, Integer confirmedQuantity) {
-        String productSku = task.getProduct().getSku();
-
-        switch (task.getType()) {
-            case PICKING -> {
-                if (task.getSourceLocation() == null) {
-                    throw new AppException("Source location is required for PICKING task", HttpStatus.BAD_REQUEST);
-                }
-                stockService.decreaseStock(productSku, task.getSourceLocation().getCode(), confirmedQuantity);
-            }
-            case MOVEMENT -> {
-                if (task.getSourceLocation() == null || task.getTargetLocation() == null) {
-                    throw new AppException("Both locations are required for MOVEMENT task", HttpStatus.BAD_REQUEST);
-                }
-                stockService.transferStock(productSku, confirmedQuantity,
-                        task.getSourceLocation().getCode(), task.getTargetLocation().getCode());
-            }
-            case RECEIVING -> {
-                if (task.getTargetLocation() == null) {
-                    throw new AppException("Target location is required for RECEIVING task", HttpStatus.BAD_REQUEST);
-                }
-                stockService.increaseStock(productSku, task.getTargetLocation().getCode(), confirmedQuantity);
-            }
-            case null, default -> throw new AppException(
-                    String.format("Unsupported task type for stock replace: %s", task.getType()),
-                    HttpStatus.BAD_REQUEST);
-        }
-    }
-
-    public boolean hasActiveTasksForOrder(String orderNumber) {
-        return warehouseTaskRepository.existsByOrderOrderNumberAndStatusIn(
-                orderNumber,
-                List.of(WarehouseTaskStatus.CREATED, WarehouseTaskStatus.ASSIGNED, WarehouseTaskStatus.IN_PROGRESS)
-        );
+        throw new BusinessException(TASK_NUMBER_GENERATION_FAILED);
     }
 
     private void cancelTaskInternal(WarehouseTask task) {
-        if (task.getType() == WarehouseTaskType.PICKING) {
-            Integer confirmed = task.getConfirmedQuantity() != null ? task.getConfirmedQuantity() : 0;
-            int reservedQuantity = task.getPlannedQuantity() - confirmed;
-            if (reservedQuantity > 0) {
-                stockService.releaseReserved(task.getProduct().getSku(), reservedQuantity);
-                log.info("Released reserved stock for canceled PICKING task: product {}, quantity {}",
-                        task.getProduct().getSku(), reservedQuantity);
-            }
-        }
-
+        stockService.applyTaskCancellation(task);
         task.setStatus(WarehouseTaskStatus.CANCELLED);
         task.setUpdatedAt(LocalDateTime.now());
         warehouseTaskRepository.save(task);

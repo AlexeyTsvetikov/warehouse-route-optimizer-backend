@@ -30,7 +30,7 @@ class WarehouseTaskManagerTest {
     private WarehouseTaskManager warehouseTaskManager;
 
     @Test
-    void createSingleTask() {
+    void shouldCreateSingleTask() {
         WarehouseTaskRequest request = WarehouseTaskTestData.request();
         warehouseTaskManager.createSingleTask(request);
 

@@ -15,7 +15,7 @@ public class ServiceLoggingAspect {
     public Object logServiceMethod(ProceedingJoinPoint joinPoint) throws Throwable {
         String methodName = joinPoint.getSignature().getName();
         String className = joinPoint.getTarget().getClass().getSimpleName();
-        
+
         long startTime = System.currentTimeMillis();
         SqlQueryCounter.start();
 
@@ -26,7 +26,7 @@ public class ServiceLoggingAspect {
             int totalQueries = SqlQueryCounter.getTotalCount();
             int maxDuplicates = SqlQueryCounter.getMaxDuplicateCount();
 
-            if (maxDuplicates > 1) {
+            if (maxDuplicates >= 3) {
                 log.warn("[N+1 DETECTED] [{}] Method {} completed in {} ms | SQL total: {} (identical query repeated {} times!)",
                         className, methodName, duration, totalQueries, maxDuplicates);
             } else {

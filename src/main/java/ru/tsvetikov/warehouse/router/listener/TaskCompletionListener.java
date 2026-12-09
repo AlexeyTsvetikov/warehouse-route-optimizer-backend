@@ -26,6 +26,7 @@ public class TaskCompletionListener {
         WarehouseTask task = event.task();
 
         if (task.getType() == WarehouseTaskType.PICKING
+            && task.getConfirmedQuantity() != null
             && task.getConfirmedQuantity() < task.getPlannedQuantity()
             && task.getSourceLocation() != null
             && task.getOrder() != null) {

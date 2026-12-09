@@ -30,18 +30,6 @@ public class GlobalExceptionHandler {
         return build(code, ex.getMessage());
     }
 
-    /**
-     * Legacy — удалить после миграции всех сервисов на BusinessException.
-     */
-    @ExceptionHandler(AppException.class)
-    public ProblemDetail handleApp(AppException ex) {
-        log.error("Legacy AppException: status={}, message={}", ex.getStatus(), ex.getMessage());
-        ProblemDetail pd = ProblemDetail.forStatusAndDetail(ex.getStatus(), ex.getMessage());
-        pd.setTitle("ERROR");
-        pd.setProperty("timestamp", Instant.now());
-        return pd;
-    }
-
     @ExceptionHandler(MissingServletRequestParameterException.class)
     public ProblemDetail handleMissingParams(MissingServletRequestParameterException ex) {
         String parameter = ex.getParameterName();

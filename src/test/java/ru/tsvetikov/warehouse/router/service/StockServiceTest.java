@@ -6,11 +6,9 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
-import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
@@ -20,6 +18,8 @@ import ru.tsvetikov.warehouse.router.model.dto.response.StockResponse;
 import ru.tsvetikov.warehouse.router.model.entity.Location;
 import ru.tsvetikov.warehouse.router.model.entity.Product;
 import ru.tsvetikov.warehouse.router.model.entity.Stock;
+import ru.tsvetikov.warehouse.router.model.entity.WarehouseTask;
+import ru.tsvetikov.warehouse.router.model.enums.WarehouseTaskType;
 import ru.tsvetikov.warehouse.router.model.mapper.StockMapper;
 import ru.tsvetikov.warehouse.router.model.repository.StockRepository;
 import ru.tsvetikov.warehouse.router.testdata.LocationTestData;
@@ -27,7 +27,6 @@ import ru.tsvetikov.warehouse.router.testdata.ProductTestData;
 import ru.tsvetikov.warehouse.router.testdata.StockTestData;
 
 import java.util.List;
-import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -47,6 +46,9 @@ class StockServiceTest {
     private ProductService productService;
     @Mock
     private LocationService locationService;
+
+    @Mock
+    private StockMutationService stockMutationService;
 
     @InjectMocks
     private StockService stockService;
@@ -114,375 +116,6 @@ class StockServiceTest {
             assertThat(result.getContent()).containsExactly(response);
             verify(stockRepository).findFiltered(eq(""), eq(""), any(Pageable.class));
         }
-    }
-
-    @Nested
-    class IncreaseStock {
-        @Test
-        void shouldIncreaseStock() {
-            String productSku = "BRP-ENG-001";
-            String locationCode = "PICK-01";
-            Integer quantity = 100;
-            Stock stock = StockTestData.entityBuilder().id(1L).build();
-            Product product = ProductTestData.entityBuilder().id(1L).build();
-            Location location = LocationTestData.entityBuilder().id(1L).build();
-
-            when(productService.getBySku(productSku)).thenReturn(product);
-            when(locationService.getByCode(locationCode)).thenReturn(location);
-            when(stockRepository.findByProductAndLocationWithLock(product, location)).thenReturn(Optional.of(stock));
-
-            stockService.increaseStock(productSku, locationCode, quantity);
-
-            assertThat(stock.getQuantity()).isEqualTo(200);
-        }
-
-        @Test
-        void shouldCreateNewStockEntityWhenStockNotFound() {
-            String productSku = "BRP-ENG-001";
-            String locationCode = "PICK-01";
-            Integer quantity = 100;
-            Product product = ProductTestData.entityBuilder().id(1L).build();
-            Location location = LocationTestData.entityBuilder().id(1L).build();
-
-            when(productService.getBySku(productSku)).thenReturn(product);
-            when(locationService.getByCode(locationCode)).thenReturn(location);
-            when(stockRepository.findByProductAndLocationWithLock(product, location)).thenReturn(Optional.empty());
-            when(stockRepository.saveAndFlush(any(Stock.class))).thenAnswer(invocation -> invocation.getArgument(0));
-
-            stockService.increaseStock(productSku, locationCode, quantity);
-
-            ArgumentCaptor<Stock> captor = ArgumentCaptor.forClass(Stock.class);
-            verify(stockRepository).saveAndFlush(captor.capture());
-
-            Stock saved = captor.getValue();
-            assertThat(saved.getQuantity()).isEqualTo(100);
-            assertThat(saved.getProduct()).isEqualTo(product);
-            assertThat(saved.getLocation()).isEqualTo(location);
-        }
-
-        @Test
-        void shouldReturnExistingStockWhenCreationFails() {
-            String productSku = "BRP-ENG-001";
-            String locationCode = "PICK-01";
-            Integer quantity = 100;
-            Product product = ProductTestData.entityBuilder().id(1L).build();
-            Stock existingStock = StockTestData.entityBuilder().id(1L).build();
-            Location location = LocationTestData.entityBuilder().id(1L).build();
-
-            when(productService.getBySku(productSku)).thenReturn(product);
-            when(locationService.getByCode(locationCode)).thenReturn(location);
-            when(stockRepository.findByProductAndLocationWithLock(product, location))
-                    .thenReturn(Optional.empty())
-                    .thenReturn(Optional.of(existingStock));
-            when(stockRepository.saveAndFlush(any(Stock.class)))
-                    .thenThrow(new DataIntegrityViolationException("unique constraint"));
-
-            stockService.increaseStock(productSku, locationCode, quantity);
-
-            assertThat(existingStock.getQuantity()).isEqualTo(200);
-            verify(stockRepository, times(2)).findByProductAndLocationWithLock(product, location);
-        }
-
-        @Test
-        void shouldThrowWhenConcurrentStockCreationFails() {
-            String productSku = "BRP-ENG-001";
-            String locationCode = "PICK-01";
-            Integer quantity = 100;
-            Product product = ProductTestData.entityBuilder().id(1L).build();
-            Location location = LocationTestData.entityBuilder().id(1L).build();
-
-            when(productService.getBySku(productSku)).thenReturn(product);
-            when(locationService.getByCode(locationCode)).thenReturn(location);
-            when(stockRepository.findByProductAndLocationWithLock(product, location)).thenReturn(Optional.empty());
-            when(stockRepository.saveAndFlush(any(Stock.class)))
-                    .thenThrow(new DataIntegrityViolationException("unique constraint"));
-
-            assertThatThrownBy(() -> stockService.increaseStock(productSku, locationCode, quantity))
-                    .isInstanceOf(BusinessException.class)
-                    .extracting("code").isEqualTo(STOCK_CONCURRENT_CONFLICT);
-        }
-
-        @ParameterizedTest(name = "[{index}] quantity = {0}")
-        @NullSource
-        @ValueSource(ints = {-10, 0})
-        void shouldThrowWhenQuantityIsInvalid(Integer quantity) {
-            assertThatThrownBy(() -> stockService.increaseStock("BRP-ENG-001", "PICK-01", quantity))
-                    .isInstanceOf(BusinessException.class)
-                    .extracting("code").isEqualTo(STOCK_INVALID_QUANTITY);
-
-            verifyNoInteractions(productService, locationService, stockRepository);
-        }
-    }
-
-    @Nested
-    class DecreaseStock {
-        @Test
-        void shouldDecreaseStock() {
-            String productSku = "BRP-ENG-001";
-            String locationCode = "PICK-01";
-            Integer quantity = 100;
-            Product product = ProductTestData.entityBuilder().id(1L).build();
-            Stock stock = StockTestData.entityBuilder().id(1L).build();
-            Location location = LocationTestData.entityBuilder().id(1L).build();
-
-            when(productService.getBySku(productSku)).thenReturn(product);
-            when(locationService.getByCode(locationCode)).thenReturn(location);
-            when(stockRepository.findByProductAndLocationWithLock(product, location)).thenReturn(Optional.of(stock));
-
-            stockService.decreaseStock(productSku, locationCode, quantity);
-
-            assertThat(stock.getQuantity()).isEqualTo(0);
-        }
-
-        @Test
-        void shouldDecreaseStockFromReservedFirst() {
-            String productSku = "BRP-ENG-001";
-            String locationCode = "PICK-01";
-            Integer quantity = 70;
-            Product product = ProductTestData.entityBuilder().id(1L).build();
-            Stock stock = StockTestData.entityBuilder().id(1L).reservedQuantity(50).build();
-            Location location = LocationTestData.entityBuilder().id(1L).build();
-
-            when(productService.getBySku(productSku)).thenReturn(product);
-            when(locationService.getByCode(locationCode)).thenReturn(location);
-            when(stockRepository.findByProductAndLocationWithLock(product, location)).thenReturn(Optional.of(stock));
-
-            stockService.decreaseStock(productSku, locationCode, quantity);
-
-            assertThat(stock.getQuantity()).isEqualTo(30);
-            assertThat(stock.getReservedQuantity()).isZero();
-        }
-
-        @Test
-        void shouldThrowWhenStockNotFound() {
-            String productSku = "BRP-ENG-001";
-            String locationCode = "PICK-01";
-            Integer quantity = 100;
-            Product product = ProductTestData.entityBuilder().id(1L).build();
-            Location location = LocationTestData.entityBuilder().id(1L).code(locationCode).build();
-
-            when(productService.getBySku(productSku)).thenReturn(product);
-            when(locationService.getByCode(locationCode)).thenReturn(location);
-            when(stockRepository.findByProductAndLocationWithLock(product, location)).thenReturn(Optional.empty());
-
-            assertThatThrownBy(() -> stockService.decreaseStock(productSku, locationCode, quantity))
-                    .isInstanceOf(BusinessException.class)
-                    .extracting("code").isEqualTo(STOCK_NOT_FOUND);
-        }
-
-        @Test
-        void shouldThrowWhenNotEnoughAvailableStock() {
-            String productSku = "BRP-ENG-001";
-            String locationCode = "PICK-01";
-            Integer quantity = 150;
-            Product product = ProductTestData.entityBuilder().id(1L).build();
-            Stock stock = StockTestData.entityBuilder().id(1L).reservedQuantity(50).build();
-            Location location = LocationTestData.entityBuilder().id(1L).build();
-
-            when(productService.getBySku(productSku)).thenReturn(product);
-            when(locationService.getByCode(locationCode)).thenReturn(location);
-            when(stockRepository.findByProductAndLocationWithLock(product, location)).thenReturn(Optional.of(stock));
-
-            assertThatThrownBy(() -> stockService.decreaseStock(productSku, locationCode, quantity))
-                    .isInstanceOf(BusinessException.class)
-                    .extracting("code").isEqualTo(STOCK_INSUFFICIENT_AVAILABLE);
-        }
-
-        @ParameterizedTest(name = "[{index}] quantity = {0}")
-        @NullSource
-        @ValueSource(ints = {-10, 0})
-        void shouldThrowWhenQuantityIsInvalid(Integer quantity) {
-            assertThatThrownBy(() -> stockService.decreaseStock("BRP-ENG-001", "PICK-01", quantity))
-                    .isInstanceOf(BusinessException.class)
-                    .extracting("code").isEqualTo(STOCK_INVALID_QUANTITY);
-
-            verifyNoInteractions(productService, locationService, stockRepository);
-        }
-
-        @Test
-        void shouldDecreaseOnlyFromReservedWhenQuantityIsLessThanReserved() {
-            String productSku = "BRP-ENG-001";
-            String locationCode = "PICK-01";
-            Product product = ProductTestData.entityBuilder().id(1L).build();
-            Location location = LocationTestData.entityBuilder().id(1L).build();
-            Stock stock = StockTestData.entityBuilder().id(1L).quantity(100).reservedQuantity(50).build();
-
-            when(productService.getBySku(productSku)).thenReturn(product);
-            when(locationService.getByCode(locationCode)).thenReturn(location);
-            when(stockRepository.findByProductAndLocationWithLock(product, location)).thenReturn(Optional.of(stock));
-
-            stockService.decreaseStock(productSku, locationCode, 30);
-
-            assertThat(stock.getQuantity()).isEqualTo(70);
-            assertThat(stock.getReservedQuantity()).isEqualTo(20);
-        }
-    }
-
-    @Nested
-    class TransferStock {
-        @Test
-        void shouldTransferStock() {
-            String productSku = "BRP-ENG-001";
-            String fromLocationCode = "A";
-            String toLocationCode = "B";
-            Integer quantity = 50;
-            Product product = ProductTestData.entityBuilder().id(1L).build();
-            Location locA = LocationTestData.entityBuilder().id(1L).code(fromLocationCode).build();
-            Location locB = LocationTestData.entityBuilder().id(2L).code(toLocationCode).build();
-            Stock stockA = StockTestData.entityBuilder().id(1L).location(locA).quantity(100).reservedQuantity(0).build();
-            Stock stockB = StockTestData.entityBuilder().id(2L).location(locB).quantity(0).reservedQuantity(0).build();
-
-            when(productService.getBySku(productSku)).thenReturn(product);
-            when(locationService.getByCode(fromLocationCode)).thenReturn(locA);
-            when(locationService.getByCode(toLocationCode)).thenReturn(locB);
-            when(stockRepository.findByProductAndLocationWithLock(product, locA)).thenReturn(Optional.of(stockA));
-            when(stockRepository.findByProductAndLocationWithLock(product, locB)).thenReturn(Optional.of(stockB));
-
-            stockService.transferStock(productSku, quantity, fromLocationCode, toLocationCode);
-
-            assertThat(stockA.getQuantity()).isEqualTo(50);
-            assertThat(stockB.getQuantity()).isEqualTo(50);
-        }
-
-        @Test
-        void shouldTransferStockWhenFromLocationHasGreaterId() {
-            String productSku = "BRP-ENG-001";
-            String fromLocationCode = "A";
-            String toLocationCode = "B";
-            Integer quantity = 50;
-            Product product = ProductTestData.entityBuilder().id(1L).build();
-            Location locA = LocationTestData.entityBuilder().id(2L).code(fromLocationCode).build();
-            Location locB = LocationTestData.entityBuilder().id(1L).code(toLocationCode).build();
-            Stock stockA = StockTestData.entityBuilder().id(1L).location(locA).quantity(100).reservedQuantity(0).build();
-            Stock stockB = StockTestData.entityBuilder().id(2L).location(locB).quantity(0).reservedQuantity(0).build();
-
-            when(productService.getBySku(productSku)).thenReturn(product);
-            when(locationService.getByCode(fromLocationCode)).thenReturn(locA);
-            when(locationService.getByCode(toLocationCode)).thenReturn(locB);
-            when(stockRepository.findByProductAndLocationWithLock(product, locA)).thenReturn(Optional.of(stockA));
-            when(stockRepository.findByProductAndLocationWithLock(product, locB)).thenReturn(Optional.of(stockB));
-
-            stockService.transferStock(productSku, quantity, fromLocationCode, toLocationCode);
-
-            assertThat(stockA.getQuantity()).isEqualTo(50);
-            assertThat(stockB.getQuantity()).isEqualTo(50);
-        }
-
-        @Test
-        void shouldCreateNewStockEntityWhenStockOnDestLocationNotFound() {
-            String productSku = "BRP-ENG-001";
-            String fromLocationCode = "A";
-            String toLocationCode = "B";
-            Integer quantity = 50;
-            Product product = ProductTestData.entityBuilder().id(1L).build();
-            Location locA = LocationTestData.entityBuilder().id(1L).code(fromLocationCode).build();
-            Location locB = LocationTestData.entityBuilder().id(2L).code(toLocationCode).build();
-            Stock stockA = StockTestData.entityBuilder().id(1L).location(locA).quantity(100).reservedQuantity(0).build();
-
-            when(productService.getBySku(productSku)).thenReturn(product);
-            when(locationService.getByCode(fromLocationCode)).thenReturn(locA);
-            when(locationService.getByCode(toLocationCode)).thenReturn(locB);
-            when(stockRepository.findByProductAndLocationWithLock(product, locA)).thenReturn(Optional.of(stockA));
-            when(stockRepository.findByProductAndLocationWithLock(product, locB)).thenReturn(Optional.empty());
-            when(stockRepository.saveAndFlush(any(Stock.class))).thenAnswer(invocation -> invocation.getArgument(0));
-
-            stockService.transferStock(productSku, quantity, fromLocationCode, toLocationCode);
-
-            ArgumentCaptor<Stock> captor = ArgumentCaptor.forClass(Stock.class);
-            verify(stockRepository).saveAndFlush(captor.capture());
-
-            Stock saved = captor.getValue();
-            assertThat(saved.getQuantity()).isEqualTo(50);
-            assertThat(saved.getProduct()).isEqualTo(product);
-            assertThat(saved.getLocation()).isEqualTo(locB);
-            assertThat(stockA.getQuantity()).isEqualTo(50);
-        }
-
-        @Test
-        void shouldThrowWhenNotEnoughAvailableStockOnTransfer() {
-            String productSku = "BRP-ENG-001";
-            String fromLocationCode = "A";
-            String toLocationCode = "B";
-            Integer quantity = 150;
-            Product product = ProductTestData.entityBuilder().id(1L).build();
-            Location locA = LocationTestData.entityBuilder().id(1L).code(fromLocationCode).build();
-            Location locB = LocationTestData.entityBuilder().id(2L).code(toLocationCode).build();
-            Stock stockA = StockTestData.entityBuilder().id(1L).location(locA).quantity(100).reservedQuantity(0).build();
-            Stock stockB = StockTestData.entityBuilder().id(2L).location(locB).quantity(0).reservedQuantity(0).build();
-
-            when(productService.getBySku(productSku)).thenReturn(product);
-            when(locationService.getByCode(fromLocationCode)).thenReturn(locA);
-            when(locationService.getByCode(toLocationCode)).thenReturn(locB);
-            when(stockRepository.findByProductAndLocationWithLock(product, locA)).thenReturn(Optional.of(stockA));
-            when(stockRepository.findByProductAndLocationWithLock(product, locB)).thenReturn(Optional.of(stockB));
-
-            assertThatThrownBy(() -> stockService.transferStock(productSku, quantity, fromLocationCode, toLocationCode))
-                    .isInstanceOf(BusinessException.class)
-                    .extracting("code").isEqualTo(STOCK_INSUFFICIENT_AVAILABLE);
-        }
-
-        @Test
-        void shouldThrowWhenFromLocationIsTheSameAsTargetLocation() {
-            assertThatThrownBy(() -> stockService.transferStock("BRP-ENG-001", 100, "A", "A"))
-                    .isInstanceOf(BusinessException.class)
-                    .extracting("code").isEqualTo(STOCK_SAME_LOCATION);
-
-            verifyNoInteractions(productService, locationService, stockRepository);
-        }
-
-        @Test
-        void shouldThrowWhenStockNotFoundAtLocation() {
-            String productSku = "BRP-ENG-001";
-            String fromLocationCode = "A";
-            String toLocationCode = "B";
-            Integer quantity = 50;
-            Product product = ProductTestData.entityBuilder().id(1L).build();
-            Location locA = LocationTestData.entityBuilder().id(1L).code(fromLocationCode).build();
-            Location locB = LocationTestData.entityBuilder().id(2L).code(toLocationCode).build();
-
-            when(productService.getBySku(productSku)).thenReturn(product);
-            when(locationService.getByCode(fromLocationCode)).thenReturn(locA);
-            when(locationService.getByCode(toLocationCode)).thenReturn(locB);
-            when(stockRepository.findByProductAndLocationWithLock(product, locA)).thenReturn(Optional.empty());
-
-            assertThatThrownBy(() -> stockService.transferStock(productSku, quantity, fromLocationCode, toLocationCode))
-                    .isInstanceOf(BusinessException.class)
-                    .extracting("code").isEqualTo(STOCK_NOT_FOUND);
-
-            verify(stockRepository, never()).findByProductAndLocationWithLock(product, locB);
-        }
-
-        @ParameterizedTest(name = "[{index}] quantity = {0}")
-        @NullSource
-        @ValueSource(ints = {-10, 0})
-        void shouldThrowWhenQuantityIsInvalid(Integer quantity) {
-            assertThatThrownBy(() -> stockService.transferStock("BRP-ENG-001", quantity, "A", "B"))
-                    .isInstanceOf(BusinessException.class)
-                    .extracting("code").isEqualTo(STOCK_INVALID_QUANTITY);
-
-            verifyNoInteractions(productService, locationService, stockRepository);
-        }
-
-        @Test
-        void shouldThrowWhenAvailableStockIsLessThanQuantityDueToReserve() {
-            String productSku = "BRP-ENG-001";
-            Product product = ProductTestData.entityBuilder().id(1L).build();
-            Location locA = LocationTestData.entityBuilder().id(1L).code("A").build();
-            Location locB = LocationTestData.entityBuilder().id(2L).code("B").build();
-            Stock stockA = StockTestData.entityBuilder().id(1L).location(locA).quantity(100).reservedQuantity(60).build();
-            Stock stockB = StockTestData.entityBuilder().id(2L).location(locB).quantity(0).reservedQuantity(0).build();
-
-            when(productService.getBySku(productSku)).thenReturn(product);
-            when(locationService.getByCode("A")).thenReturn(locA);
-            when(locationService.getByCode("B")).thenReturn(locB);
-            when(stockRepository.findByProductAndLocationWithLock(product, locA)).thenReturn(Optional.of(stockA));
-            when(stockRepository.findByProductAndLocationWithLock(product, locB)).thenReturn(Optional.of(stockB));
-
-            assertThatThrownBy(() -> stockService.transferStock(productSku, 50, "A", "B"))
-                    .isInstanceOf(BusinessException.class)
-                    .extracting("code").isEqualTo(STOCK_INSUFFICIENT_AVAILABLE);
-        }
-
     }
 
     @Nested
@@ -708,7 +341,6 @@ class StockServiceTest {
 
             verifyNoInteractions(productService, stockRepository);
         }
-
     }
 
     @Nested
@@ -724,6 +356,216 @@ class StockServiceTest {
 
             assertThat(result).isEqualTo(stocks);
             verify(stockRepository).findAvailableByProductSku(productSku);
+        }
+    }
+
+    @Nested
+    class ApplyTaskResult {
+        @Test
+        void shouldCallDecreaseStockWhenTaskIsPicking() {
+            WarehouseTask task = WarehouseTask.builder()
+                    .type(WarehouseTaskType.PICKING)
+                    .product(ProductTestData.entityBuilder().id(1L).build())
+                    .sourceLocation(LocationTestData.entityBuilder().code("A").build())
+                    .build();
+            Product product = task.getProduct();
+            Location source = task.getSourceLocation();
+
+            when(productService.getBySku(product.getSku())).thenReturn(product);
+            when(locationService.getByCode(source.getCode())).thenReturn(source);
+
+            stockService.applyTaskResult(task, 10);
+
+            verify(stockMutationService).decreaseStock(product, source, 10);
+        }
+
+        @Test
+        void shouldCallTransferStockWhenTaskIsMovement() {
+            WarehouseTask task = WarehouseTask.builder()
+                    .type(WarehouseTaskType.MOVEMENT)
+                    .product(ProductTestData.entityBuilder().id(1L).build())
+                    .sourceLocation(LocationTestData.entityBuilder().code("A").build())
+                    .targetLocation(LocationTestData.entityBuilder().code("B").build())
+                    .build();
+            Product product = task.getProduct();
+            Location source = task.getSourceLocation();
+            Location target = task.getTargetLocation();
+
+            when(productService.getBySku(product.getSku())).thenReturn(product);
+            when(locationService.getByCode(source.getCode())).thenReturn(source);
+            when(locationService.getByCode(target.getCode())).thenReturn(target);
+
+            stockService.applyTaskResult(task, 5);
+
+            verify(stockMutationService).transferStock(product, 5, source, target);
+        }
+
+        @Test
+        void shouldThrowWhenPickingTaskHasNoSourceLocation() {
+            WarehouseTask task = WarehouseTask.builder()
+                    .type(WarehouseTaskType.PICKING)
+                    .product(ProductTestData.entityBuilder().build())
+                    .build();
+
+            assertThatThrownBy(() -> stockService.applyTaskResult(task, 10))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting("code").isEqualTo(TASK_LOCATION_REQUIRED);
+        }
+
+        @Test
+        void shouldCallIncreaseStockWhenTaskIsReceiving() {
+            WarehouseTask task = WarehouseTask.builder()
+                    .type(WarehouseTaskType.RECEIVING)
+                    .product(ProductTestData.entityBuilder().id(1L).build())
+                    .targetLocation(LocationTestData.entityBuilder().code("B").build())
+                    .build();
+            Product product = task.getProduct();
+            Location target = task.getTargetLocation();
+
+            when(productService.getBySku(product.getSku())).thenReturn(product);
+            when(locationService.getByCode(target.getCode())).thenReturn(target);
+
+            stockService.applyTaskResult(task, 20);
+
+            verify(stockMutationService).increaseStock(product, target, 20);
+        }
+
+        @Test
+        void shouldThrowWhenMovementTaskHasNoSourceLocation() {
+            WarehouseTask task = WarehouseTask.builder()
+                    .type(WarehouseTaskType.MOVEMENT)
+                    .product(ProductTestData.entityBuilder().build())
+                    .targetLocation(LocationTestData.entityBuilder().code("B").build())
+                    .build();
+
+            assertThatThrownBy(() -> stockService.applyTaskResult(task, 5))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting("code").isEqualTo(TASK_LOCATION_REQUIRED);
+
+            verifyNoInteractions(locationService, stockMutationService);
+        }
+
+        @Test
+        void shouldThrowWhenMovementTaskHasNoTargetLocation() {
+            WarehouseTask task = WarehouseTask.builder()
+                    .type(WarehouseTaskType.MOVEMENT)
+                    .product(ProductTestData.entityBuilder().build())
+                    .sourceLocation(LocationTestData.entityBuilder().code("A").build())
+                    .build();
+
+            assertThatThrownBy(() -> stockService.applyTaskResult(task, 5))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting("code").isEqualTo(TASK_LOCATION_REQUIRED);
+
+            verifyNoInteractions(locationService, stockMutationService);
+        }
+
+        @Test
+        void shouldThrowWhenReceivingTaskHasNoTargetLocation() {
+            WarehouseTask task = WarehouseTask.builder()
+                    .type(WarehouseTaskType.RECEIVING)
+                    .product(ProductTestData.entityBuilder().build())
+                    .build();
+
+            assertThatThrownBy(() -> stockService.applyTaskResult(task, 20))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting("code").isEqualTo(TASK_LOCATION_REQUIRED);
+
+            verifyNoInteractions(locationService, stockMutationService);
+        }
+
+        @Test
+        void shouldThrowWhenTaskTypeIsNull() {
+            WarehouseTask task = WarehouseTask.builder()
+                    .type(null)
+                    .product(ProductTestData.entityBuilder().build())
+                    .build();
+
+            assertThatThrownBy(() -> stockService.applyTaskResult(task, 10))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting("code").isEqualTo(TASK_UNSUPPORTED_TYPE);
+
+            verifyNoInteractions(locationService, stockMutationService);
+        }
+    }
+
+    @Nested
+    class ApplyTaskCancellation {
+        @Test
+        void shouldReleaseReservedForPickingTask() {
+            WarehouseTask task = WarehouseTask.builder()
+                    .type(WarehouseTaskType.PICKING)
+                    .product(ProductTestData.entityBuilder().id(1L).build())
+                    .plannedQuantity(50)
+                    .confirmedQuantity(20)
+                    .build();
+
+            Product product = task.getProduct();
+
+            Stock stock = StockTestData.entityBuilder()
+                    .id(1L)
+                    .product(product)
+                    .reservedQuantity(50)
+                    .build();
+
+            when(productService.getBySku(product.getSku())).thenReturn(product);
+            when(stockRepository.findReservedByProductIdFifoWithLock(product.getId())).thenReturn(List.of(stock));
+
+            stockService.applyTaskCancellation(task);
+
+            assertThat(stock.getReservedQuantity()).isEqualTo(20);
+            verify(stockRepository).findReservedByProductIdFifoWithLock(product.getId());
+        }
+
+        @Test
+        void shouldReleaseFullPlannedQuantityWhenConfirmedIsNull() {
+            WarehouseTask task = WarehouseTask.builder()
+                    .type(WarehouseTaskType.PICKING)
+                    .product(ProductTestData.entityBuilder().id(1L).build())
+                    .plannedQuantity(50)
+                    .confirmedQuantity(null)
+                    .build();
+            Product product = task.getProduct();
+            Stock stock = StockTestData.entityBuilder()
+                    .id(1L)
+                    .product(product)
+                    .reservedQuantity(50)
+                    .build();
+
+            when(productService.getBySku(product.getSku())).thenReturn(product);
+            when(stockRepository.findReservedByProductIdFifoWithLock(product.getId())).thenReturn(List.of(stock));
+
+            stockService.applyTaskCancellation(task);
+
+            assertThat(stock.getReservedQuantity()).isZero();
+        }
+
+        @Test
+        void shouldDoNothingWhenPickingTaskAlreadyFullyConfirmed() {
+            WarehouseTask task = WarehouseTask.builder()
+                    .type(WarehouseTaskType.PICKING)
+                    .product(ProductTestData.entityBuilder().id(1L).build())
+                    .plannedQuantity(50)
+                    .confirmedQuantity(50)
+                    .build();
+
+            stockService.applyTaskCancellation(task);
+
+            verifyNoInteractions(productService, stockRepository);
+        }
+
+        @Test
+        void shouldDoNothingWhenTaskIsNotPicking() {
+            WarehouseTask task = WarehouseTask.builder()
+                    .type(WarehouseTaskType.RECEIVING)
+                    .product(ProductTestData.entityBuilder().id(1L).build())
+                    .plannedQuantity(50)
+                    .confirmedQuantity(0)
+                    .build();
+
+            stockService.applyTaskCancellation(task);
+
+            verifyNoInteractions(productService, stockRepository);
         }
     }
 }

@@ -5,15 +5,22 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import ru.tsvetikov.warehouse.router.exception.AppException;
+import org.springframework.context.ApplicationEventPublisher;
+import ru.tsvetikov.warehouse.router.event.TaskCompletedEvent;
+import ru.tsvetikov.warehouse.router.exception.BusinessException;
+import ru.tsvetikov.warehouse.router.model.entity.Order;
+import ru.tsvetikov.warehouse.router.model.entity.Product;
 import ru.tsvetikov.warehouse.router.model.entity.WarehouseTask;
 import ru.tsvetikov.warehouse.router.model.repository.WarehouseTaskRepository;
+import ru.tsvetikov.warehouse.router.testdata.OrderTestData;
+import ru.tsvetikov.warehouse.router.testdata.ProductTestData;
 import ru.tsvetikov.warehouse.router.testdata.WarehouseTaskTestData;
 
 import java.util.Optional;
 
 import static org.assertj.core.api.AssertionsForClassTypes.assertThatThrownBy;
 import static org.mockito.Mockito.*;
+import static ru.tsvetikov.warehouse.router.exception.ErrorCode.TASK_NOT_FOUND;
 
 @ExtendWith(MockitoExtension.class)
 class TaskCompletionServiceTest {
@@ -24,60 +31,78 @@ class TaskCompletionServiceTest {
     @Mock
     private OrderItemService orderItemService;
 
+    @Mock
+    private StockService stockService;
+
+    @Mock
+    private ApplicationEventPublisher eventPublisher;
+
     @InjectMocks
     private TaskCompletionService taskCompletionService;
 
     @Test
-    void shouldFinalizeTaskAndUpdateOrderItem() {
-        Long taskId = 1L;
-        int confirmedQuantity = 10;
-        WarehouseTask entity = WarehouseTaskTestData.entityBuilder().id(1L).build();
+    void shouldFinalizeTaskAndUpdateOrderItemWhenOrderAndProductPresent() {
+        Order order = OrderTestData.entityBuilder().build();
+        Product product = ProductTestData.entityBuilder().build();
+        WarehouseTask task = WarehouseTaskTestData.entityBuilder()
+                .id(1L)
+                .order(order)
+                .product(product)
+                .build();
 
-        when(warehouseTaskRepository.findById(taskId)).thenReturn(Optional.of(entity));
+        when(warehouseTaskRepository.findById(1L)).thenReturn(Optional.of(task));
 
-        taskCompletionService.finalizeTask(taskId, confirmedQuantity);
+        taskCompletionService.finalizeTask(1L, 10);
 
-        verify(warehouseTaskRepository).findById(taskId);
-        verify(orderItemService).addCollectedQuantity(entity.getOrder(), entity.getProduct(), confirmedQuantity);
-
+        verify(stockService).applyTaskResult(task, 10);
+        verify(orderItemService).addCollectedQuantity(order, product, 10);
+        verify(eventPublisher).publishEvent(new TaskCompletedEvent(task));
     }
 
     @Test
-    void shouldNotUpdateOrderItemWhenOrderIsNull() {
-        Long taskId = 1L;
-        int confirmedQuantity = 10;
-        WarehouseTask task = WarehouseTaskTestData.entityBuilder().id(1L).order(null).build();
+    void shouldSkipOrderItemUpdateWhenOrderIsNull() {
+        Product product = ProductTestData.entityBuilder().build();
+        WarehouseTask task = WarehouseTaskTestData.entityBuilder()
+                .id(1L)
+                .order(null)
+                .product(product)
+                .build();
 
-        when(warehouseTaskRepository.findById(taskId)).thenReturn(Optional.of(task));
+        when(warehouseTaskRepository.findById(1L)).thenReturn(Optional.of(task));
 
-        taskCompletionService.finalizeTask(taskId, confirmedQuantity);
+        taskCompletionService.finalizeTask(1L, 10);
 
-        verify(orderItemService, never()).addCollectedQuantity(any(), any(), anyInt());
+        verify(stockService).applyTaskResult(task, 10);
+        verifyNoInteractions(orderItemService);
+        verify(eventPublisher).publishEvent(new TaskCompletedEvent(task));
     }
 
     @Test
-    void shouldNotUpdateOrderItemWhenProductIsNull() {
-        Long taskId = 1L;
-        int confirmedQuantity = 10;
-        WarehouseTask task = WarehouseTaskTestData.entityBuilder().id(1L).product(null).build();
+    void shouldSkipOrderItemUpdateWhenProductIsNull() {
+        Order order = OrderTestData.entityBuilder().build();
+        WarehouseTask task = WarehouseTaskTestData.entityBuilder()
+                .id(1L)
+                .order(order)
+                .product(null)
+                .build();
 
-        when(warehouseTaskRepository.findById(taskId)).thenReturn(Optional.of(task));
+        when(warehouseTaskRepository.findById(1L)).thenReturn(Optional.of(task));
 
-        taskCompletionService.finalizeTask(taskId, confirmedQuantity);
+        taskCompletionService.finalizeTask(1L, 10);
 
-        verify(orderItemService, never()).addCollectedQuantity(any(), any(), anyInt());
+        verify(stockService).applyTaskResult(task, 10);
+        verifyNoInteractions(orderItemService);
+        verify(eventPublisher).publishEvent(new TaskCompletedEvent(task));
     }
 
     @Test
     void shouldThrowWhenTaskNotFound() {
-        Long id = 99L;
+        when(warehouseTaskRepository.findById(99L)).thenReturn(Optional.empty());
 
-        when(warehouseTaskRepository.findById(id)).thenReturn(Optional.empty());
+        assertThatThrownBy(() -> taskCompletionService.finalizeTask(99L, 10))
+                .isInstanceOf(BusinessException.class)
+                .extracting("code").isEqualTo(TASK_NOT_FOUND);
 
-        assertThatThrownBy(() -> taskCompletionService.finalizeTask(id, 10))
-                .isInstanceOf(AppException.class)
-                .hasMessageContaining("Task with id: %s not found", id);
-
-        verifyNoInteractions(orderItemService);
+        verifyNoInteractions(stockService, orderItemService, eventPublisher);
     }
 }

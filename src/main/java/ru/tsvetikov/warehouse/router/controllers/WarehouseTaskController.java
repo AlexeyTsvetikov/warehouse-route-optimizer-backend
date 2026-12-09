@@ -9,6 +9,7 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.PositiveOrZero;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
@@ -17,6 +18,8 @@ import ru.tsvetikov.warehouse.router.model.dto.request.WarehouseTaskRequest;
 import ru.tsvetikov.warehouse.router.model.dto.response.WarehouseTaskResponse;
 import ru.tsvetikov.warehouse.router.model.enums.WarehouseTaskStatus;
 import ru.tsvetikov.warehouse.router.service.WarehouseTaskService;
+import ru.tsvetikov.warehouse.router.utils.PageRequestFactory;
+import ru.tsvetikov.warehouse.router.web.SortingFields;
 
 import java.util.List;
 import java.util.Map;
@@ -51,20 +54,14 @@ public class WarehouseTaskController {
             @RequestParam(defaultValue = "createdAt") String sort,
             @RequestParam(defaultValue = "DESC") Sort.Direction order
     ) {
-        if (search != null && !search.isBlank()) {
-            return warehouseTaskService.search(search.trim(), page, perPage, sort, order);
-        }
-        if (status != null) {
-            return warehouseTaskService.getByStatus(status, page, perPage, sort, order);
-        }
-        return warehouseTaskService.getAll(page, perPage, sort, order);
+        Pageable pageable = PageRequestFactory.create(page, perPage, sort, order, SortingFields.TASK, SortingFields.TASK_DEFAULT);
+        return warehouseTaskService.getAll(search, status, pageable);
     }
 
-    @Operation(summary = "Обновить задание")
+    @Operation(summary = "Полная замена задания")
     @PutMapping("/{id}")
-    public WarehouseTaskResponse update(@PathVariable Long id,
-                                        @RequestBody @Valid WarehouseTaskRequest request) {
-        return warehouseTaskService.update(id, request);
+    public WarehouseTaskResponse replace(@PathVariable Long id, @RequestBody @Valid WarehouseTaskRequest request) {
+        return warehouseTaskService.replace(id, request);
     }
 
     @Operation(summary = "Отменить задание")
@@ -75,9 +72,8 @@ public class WarehouseTaskController {
     }
 
     @Operation(summary = "Назначить задание оператору")
-    @PatchMapping("/{id}/assign")
-    public WarehouseTaskResponse assign(@PathVariable Long id,
-                                        @RequestParam @NotBlank String username) {
+    @PostMapping("/{id}/assign")
+    public WarehouseTaskResponse assign(@PathVariable Long id, @RequestParam @NotBlank String username) {
         return warehouseTaskService.assignTask(id, username);
     }
 
@@ -89,15 +85,14 @@ public class WarehouseTaskController {
     }
 
     @Operation(summary = "Начать выполнение задания")
-    @PatchMapping("/{id}/start")
+    @PostMapping("/{id}/start")
     public WarehouseTaskResponse start(@PathVariable Long id) {
         return warehouseTaskService.startTask(id);
     }
 
     @Operation(summary = "Завершить задание")
-    @PatchMapping("/{id}/complete")
-    public WarehouseTaskResponse complete(@PathVariable Long id,
-                                          @RequestParam(required = false) @PositiveOrZero Integer confirmedQuantity) {
+    @PostMapping("/{id}/complete")
+    public WarehouseTaskResponse complete(@PathVariable Long id, @RequestParam(required = false) @PositiveOrZero Integer confirmedQuantity) {
         return warehouseTaskService.completeTask(id, confirmedQuantity);
     }
 
@@ -110,6 +105,8 @@ public class WarehouseTaskController {
             @RequestParam(defaultValue = "10") @Min(1) @Max(100) Integer perPage,
             @RequestParam(defaultValue = "createdAt") String sort,
             @RequestParam(defaultValue = "DESC") Sort.Direction order) {
-        return warehouseTaskService.getTasksByUserAndStatus(username, statuses, page, perPage, sort, order);
+
+        Pageable pageable = PageRequestFactory.create(page, perPage, sort, order, SortingFields.TASK, SortingFields.TASK_DEFAULT);
+        return warehouseTaskService.getTasksByUserAndStatus(username, statuses, pageable);
     }
 }
