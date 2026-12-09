@@ -2,10 +2,8 @@ package ru.tsvetikov.warehouse.router.service;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
-import org.springframework.retry.annotation.Retryable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
@@ -13,11 +11,12 @@ import ru.tsvetikov.warehouse.router.exception.BusinessException;
 import ru.tsvetikov.warehouse.router.model.entity.Location;
 import ru.tsvetikov.warehouse.router.model.entity.Product;
 import ru.tsvetikov.warehouse.router.model.entity.Stock;
+import ru.tsvetikov.warehouse.router.model.entity.WarehouseTask;
+import ru.tsvetikov.warehouse.router.model.enums.WarehouseTaskType;
 import ru.tsvetikov.warehouse.router.model.repository.StockRepository;
 import ru.tsvetikov.warehouse.router.model.dto.response.StockResponse;
 import ru.tsvetikov.warehouse.router.model.mapper.StockMapper;
 
-import java.time.Instant;
 import java.util.List;
 import java.util.stream.Collectors;
 
@@ -32,6 +31,7 @@ public class StockService {
     private final ProductService productService;
     private final LocationService locationService;
     private final StockMapper stockMapper;
+    private final StockMutationService stockMutationService;
 
     @Transactional(readOnly = true)
     public List<StockResponse> getByProduct(Long productId) {
@@ -45,78 +45,6 @@ public class StockService {
         String loc = (locationCode != null) ? locationCode : "";
         String query = (search != null) ? search : "";
         return stockRepository.findFiltered(loc, query, pageable).map(stockMapper::toResponse);
-    }
-
-    @Transactional(isolation = Isolation.READ_COMMITTED)
-    @Retryable(retryFor = DataIntegrityViolationException.class)
-    public void increaseStock(String productSku, String locationCode, Integer quantity) {
-        validateQuantity(quantity);
-        log.debug("Increasing stock: {} @ {} +{}", productSku, locationCode, quantity);
-
-        Product product = productService.getBySku(productSku);
-        Location location = locationService.getByCode(locationCode);
-
-        Stock stock = findOrCreateStockWithLock(product, location);
-        stock.setQuantity(stock.getQuantity() + quantity);
-
-        log.info("Increased stock: {} @ {} +{}. New total: {}", productSku, locationCode, quantity, stock.getQuantity());
-    }
-
-    @Transactional(isolation = Isolation.READ_COMMITTED)
-    public void decreaseStock(String productSku, String locationCode, Integer quantity) {
-        validateQuantity(quantity);
-
-        Product product = productService.getBySku(productSku);
-        Location location = locationService.getByCode(locationCode);
-
-        Stock stock = findStockWithLock(product, location);
-
-        int fromReserve = Math.min(stock.getReservedQuantity(), quantity);
-        int fromAvailable = quantity - fromReserve;
-
-        if (fromAvailable > stock.getQuantity() - stock.getReservedQuantity()) {
-            throw new BusinessException(STOCK_INSUFFICIENT_AVAILABLE,
-                    String.format("Not enough available stock. Available: %d, Requested: %d",
-                            stock.getQuantity() - stock.getReservedQuantity(), fromAvailable));
-        }
-
-        stock.setReservedQuantity(stock.getReservedQuantity() - fromReserve);
-        stock.setQuantity(stock.getQuantity() - quantity);
-
-        log.info("Decreased stock: {} @ {} -{} (from reserve: {}, new total: {}, new reserved: {})",
-                productSku, locationCode, quantity, fromReserve, stock.getQuantity(), stock.getReservedQuantity());
-    }
-
-    @Transactional(timeout = 5)
-    public void transferStock(String productSku, Integer quantity, String fromLocationCode, String toLocationCode) {
-        validateTransfer(fromLocationCode, toLocationCode, quantity);
-
-        Product product = productService.getBySku(productSku);
-        Location fromLoc = locationService.getByCode(fromLocationCode);
-        Location toLoc = locationService.getByCode(toLocationCode);
-
-        boolean lockFromFirst = fromLoc.getId().compareTo(toLoc.getId()) < 0;
-
-        Stock stockFrom, stockTo;
-        if (lockFromFirst) {
-            stockFrom = findStockWithLock(product, fromLoc);
-            stockTo = findOrCreateStockWithLock(product, toLoc);
-        } else {
-            stockTo = findOrCreateStockWithLock(product, toLoc);
-            stockFrom = findStockWithLock(product, fromLoc);
-        }
-
-        int availableForTransfer = stockFrom.getQuantity() - stockFrom.getReservedQuantity();
-        if (availableForTransfer < quantity) {
-            throw new BusinessException(STOCK_INSUFFICIENT_AVAILABLE,
-                    String.format("Not enough available stock in %s. Available: %d, Requested: %d",
-                            fromLocationCode, availableForTransfer, quantity));
-        }
-
-        stockFrom.setQuantity(stockFrom.getQuantity() - quantity);
-        stockTo.setQuantity(stockTo.getQuantity() + quantity);
-
-        log.info("Transferred {} units of {} from {} to {}", quantity, productSku, fromLocationCode, toLocationCode);
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
@@ -146,7 +74,7 @@ public class StockService {
         log.info("Reserved {} items of {} (nearest first)", quantity, productSku);
     }
 
-    @Transactional(isolation = Isolation.READ_COMMITTED)
+    @Transactional(readOnly = true, isolation = Isolation.READ_COMMITTED)
     public void checkAvailability(String productSku, Integer requiredQuantity) {
         validateQuantity(requiredQuantity);
         Product product = productService.getBySku(productSku);
@@ -187,38 +115,50 @@ public class StockService {
         log.info("Released {} reserved items of {}", quantity, productSku);
     }
 
+    @Transactional
+    public void applyTaskResult(WarehouseTask task, Integer confirmedQuantity) {
+        String productSku = task.getProduct().getSku();
+
+        Product product = productService.getBySku(productSku);
+
+        switch (task.getType()) {
+            case PICKING -> {
+                if (task.getSourceLocation() == null) throw new BusinessException(TASK_LOCATION_REQUIRED);
+                Location source = locationService.getByCode(task.getSourceLocation().getCode());
+                stockMutationService.decreaseStock(product, source, confirmedQuantity);
+            }
+            case MOVEMENT -> {
+                if (task.getSourceLocation() == null || task.getTargetLocation() == null)
+                    throw new BusinessException(TASK_LOCATION_REQUIRED);
+                Location source = locationService.getByCode(task.getSourceLocation().getCode());
+                Location target = locationService.getByCode(task.getTargetLocation().getCode());
+                stockMutationService.transferStock(product, confirmedQuantity, source, target);
+            }
+            case RECEIVING -> {
+                if (task.getTargetLocation() == null) throw new BusinessException(TASK_LOCATION_REQUIRED);
+                Location target = locationService.getByCode(task.getTargetLocation().getCode());
+                stockMutationService.increaseStock(product, target, confirmedQuantity);
+            }
+            case null, default -> throw new BusinessException(TASK_UNSUPPORTED_TYPE);
+        }
+    }
+
+    @Transactional
+    public void applyTaskCancellation(WarehouseTask task) {
+        if (task.getType() == WarehouseTaskType.PICKING) {
+            Integer confirmed = task.getConfirmedQuantity() != null ? task.getConfirmedQuantity() : 0;
+            int reservedQuantity = task.getPlannedQuantity() - confirmed;
+            if (reservedQuantity > 0) {
+                releaseReserved(task.getProduct().getSku(), reservedQuantity);
+                log.info("Released reserved stock for canceled PICKING task: product {}, quantity {}",
+                        task.getProduct().getSku(), reservedQuantity);
+            }
+        }
+    }
+
     @Transactional(readOnly = true)
     public List<Stock> findAvailableStocksByProductSku(String productSku) {
         return stockRepository.findAvailableByProductSku(productSku);
-    }
-
-    private Stock findStockWithLock(Product product, Location location) {
-        return stockRepository.findByProductAndLocationWithLock(product, location)
-                .orElseThrow(() -> new BusinessException(STOCK_NOT_FOUND,
-                        String.format("Stock not found at location %s", location.getCode())));
-    }
-
-    private Stock findOrCreateStockWithLock(Product product, Location location) {
-        return stockRepository.findByProductAndLocationWithLock(product, location)
-                .orElseGet(() -> createStockWithRetry(product, location));
-    }
-
-    private Stock createStockWithRetry(Product product, Location location) {
-        try {
-            Stock newStock = new Stock();
-            newStock.setProduct(product);
-            newStock.setLocation(location);
-            newStock.setQuantity(0);
-            newStock.setReservedQuantity(0);
-            newStock.setInboundDate(Instant.now());
-            return stockRepository.saveAndFlush(newStock);
-        } catch (DataIntegrityViolationException e) {
-            return stockRepository.findByProductAndLocationWithLock(product, location)
-                    .orElseThrow(() -> {
-                        log.warn("Stock disappeared after race condition at {}", location.getCode());
-                        return new BusinessException(STOCK_CONCURRENT_CONFLICT);
-                    });
-        }
     }
 
     private void validateQuantity(Integer quantity) {
@@ -226,13 +166,5 @@ public class StockService {
             throw new BusinessException(STOCK_INVALID_QUANTITY,
                     String.format("Quantity must be positive, got: %s", quantity));
         }
-    }
-
-    private void validateTransfer(String fromLocationCode, String toLocationCode, Integer quantity) {
-        if (fromLocationCode.equals(toLocationCode)) {
-            throw new BusinessException(STOCK_SAME_LOCATION,
-                    String.format("Source and destination locations cannot be same: %s", fromLocationCode));
-        }
-        validateQuantity(quantity);
     }
 }

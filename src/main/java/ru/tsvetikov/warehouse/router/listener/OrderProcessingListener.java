@@ -2,7 +2,6 @@ package ru.tsvetikov.warehouse.router.listener;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -10,15 +9,14 @@ import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
 import ru.tsvetikov.warehouse.router.event.OrderItemCompletedEvent;
 import ru.tsvetikov.warehouse.router.event.OrderProcessingStartedEvent;
-import ru.tsvetikov.warehouse.router.exception.AppException;
 import ru.tsvetikov.warehouse.router.model.entity.Order;
 import ru.tsvetikov.warehouse.router.model.entity.OrderItem;
 import ru.tsvetikov.warehouse.router.model.entity.Product;
 import ru.tsvetikov.warehouse.router.model.entity.Stock;
-import ru.tsvetikov.warehouse.router.model.repository.OrderRepository;
 import ru.tsvetikov.warehouse.router.model.dto.request.WarehouseTaskRequest;
 import ru.tsvetikov.warehouse.router.model.enums.OrderType;
 import ru.tsvetikov.warehouse.router.model.enums.WarehouseTaskType;
+import ru.tsvetikov.warehouse.router.service.OrderQueryService;
 import ru.tsvetikov.warehouse.router.service.OrderService;
 import ru.tsvetikov.warehouse.router.service.StockService;
 import ru.tsvetikov.warehouse.router.service.WarehouseTaskManager;
@@ -31,18 +29,17 @@ import java.util.List;
 @RequiredArgsConstructor
 public class OrderProcessingListener {
 
-    private final OrderRepository orderRepository;
+    private final OrderQueryService orderQueryService;
     private final OrderService orderService;
     private final WarehouseTaskManager warehouseTaskManager;
-    private final StockService  stockService;
+    private final StockService stockService;
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void onOrderProcessingStarted(OrderProcessingStartedEvent event) {
         String orderNumber = event.orderNumber();
-        Order order = orderRepository.findByOrderNumber(orderNumber)
-                .orElseThrow(() -> new AppException(
-                        String.format("Order with number '%s' not found", orderNumber), HttpStatus.NOT_FOUND));
+
+        Order order = orderQueryService.getOrderEntityByNumber(orderNumber);
 
         WarehouseTaskType taskType = order.getType() == OrderType.INBOUND
                 ? WarehouseTaskType.RECEIVING

@@ -3,7 +3,8 @@ package ru.tsvetikov.warehouse.router.web;
 import java.util.Set;
 
 public final class SortingFields {
-    private SortingFields() {}
+    private SortingFields() {
+    }
 
     public static final Set<String> CATEGORY = Set.of("id", "name", "createdAt");
     public static final String CATEGORY_DEFAULT = "name";
@@ -34,4 +35,8 @@ public final class SortingFields {
             "updatedAt"
     );
     public static final String STOCK_DEFAULT = "id";
+
+    public static final Set<String> TASK = Set.of("id", "taskNumber", "status", "type", "createdAt");
+
+    public static final String TASK_DEFAULT = "id";
 }

@@ -3,6 +3,8 @@ package ru.tsvetikov.warehouse.router.controllers;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -34,11 +36,14 @@ public class RoutingController {
             Authentication authentication
     ) {
         String username = authentication.getName();
+
+        Pageable pageable = PageRequest.of(0, 100, Sort.by(Sort.Direction.ASC, "createdAt"));
+
         List<WarehouseTaskResponse> tasks = taskService
                 .getTasksByUserAndStatus(
                         username,
                         List.of(WarehouseTaskStatus.ASSIGNED, WarehouseTaskStatus.IN_PROGRESS),
-                        1, 100, "createdAt", Sort.Direction.ASC
+                        pageable
                 )
                 .getContent();
 

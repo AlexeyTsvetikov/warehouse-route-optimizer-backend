@@ -58,7 +58,16 @@ public enum ErrorCode {
     STOCK_INSUFFICIENT_RESERVED(HttpStatus.CONFLICT, "Not enough reserved stock"),
     STOCK_SAME_LOCATION(HttpStatus.BAD_REQUEST, "Source and destination locations cannot be same"),
     STOCK_CONCURRENT_CONFLICT(HttpStatus.CONFLICT, "Concurrent stock operation failed. Please retry"),
-    STOCK_INCONSISTENT_STATE(HttpStatus.INTERNAL_SERVER_ERROR, "Inconsistent stock state");
+    STOCK_INCONSISTENT_STATE(HttpStatus.INTERNAL_SERVER_ERROR, "Inconsistent stock state"),
+
+    TASK_NOT_FOUND(HttpStatus.NOT_FOUND, "Task not found"),
+    TASK_CANNOT_BE_MODIFIED(HttpStatus.BAD_REQUEST, "Task cannot be modified in current status"),
+    TASK_LOCATION_REQUIRED(HttpStatus.BAD_REQUEST, "Required location is missing"),
+    TASK_CANNOT_CHANGE_PRODUCT(HttpStatus.BAD_REQUEST, "Cannot change product for task linked to order"),
+    TASK_CANNOT_CHANGE_ORDER(HttpStatus.BAD_REQUEST, "Cannot change order for existing task"),
+    TASK_INVALID_QUANTITY(HttpStatus.BAD_REQUEST, "Invalid quantity"),
+    TASK_NUMBER_GENERATION_FAILED(HttpStatus.CONFLICT, "Failed to generate unique task number"),
+    TASK_UNSUPPORTED_TYPE(HttpStatus.BAD_REQUEST, "Unsupported task type for stock operation");
 
     private final HttpStatus status;
     private final String defaultMessage;
