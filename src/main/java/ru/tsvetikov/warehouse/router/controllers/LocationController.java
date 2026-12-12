@@ -15,6 +15,7 @@ import org.springframework.web.bind.annotation.*;
 import ru.tsvetikov.warehouse.router.model.dto.request.LocationPatchRequest;
 import ru.tsvetikov.warehouse.router.model.dto.request.LocationRequest;
 import ru.tsvetikov.warehouse.router.model.dto.response.LocationResponse;
+import ru.tsvetikov.warehouse.router.model.enums.LocationType;
 import ru.tsvetikov.warehouse.router.service.LocationService;
 import ru.tsvetikov.warehouse.router.utils.PageRequestFactory;
 import ru.tsvetikov.warehouse.router.web.SortingFields;
@@ -41,19 +42,21 @@ public class LocationController {
         return locationService.getById(id);
     }
 
-    @Operation(summary = "Получить все локации с пагинацией и поиском")
+    @Operation(summary = "Получить все локации с пагинацией, фильтром по типу и поиском")
     @GetMapping
     public Page<LocationResponse> getAll(
             @RequestParam(defaultValue = "1") @Min(1) Integer page,
             @RequestParam(defaultValue = "10") @Min(1) @Max(100) Integer perPage,
             @RequestParam(defaultValue = "code") String sort,
             @RequestParam(defaultValue = "ASC") Sort.Direction order,
-            @RequestParam(required = false) String search
+            @RequestParam(required = false) String search,
+            @RequestParam(required = false) LocationType type
     ) {
         Pageable pageable = PageRequestFactory.create(
                 page, perPage, sort, order,
                 SortingFields.LOCATION, SortingFields.LOCATION_DEFAULT);
-        return locationService.getAll(search, pageable);
+
+        return locationService.getAll(type, search, pageable);
     }
 
     @Operation(summary = "Полная замена локации")

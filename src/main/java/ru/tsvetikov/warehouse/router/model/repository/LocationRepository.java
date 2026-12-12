@@ -34,4 +34,13 @@ public interface LocationRepository extends JpaRepository<Location, Long> {
     List<Location> findByType(LocationType locationType);
 
     List<Location> findByCodeInIgnoreCase(Collection<String> codes);
+
+    Page<Location> findAllByTypeAndIsActiveTrue(LocationType type, Pageable pageable);
+
+    @Query("SELECT l FROM Location l WHERE l.isActive = true AND l.type = :type AND " +
+           "(LOWER(l.code) LIKE LOWER(CONCAT('%', :query, '%')) OR " +
+           "LOWER(l.description) LIKE LOWER(CONCAT('%', :query, '%')))")
+    Page<Location> searchActiveByType(@Param("type") LocationType type,
+                                      @Param("query") String query,
+                                      Pageable pageable);
 }

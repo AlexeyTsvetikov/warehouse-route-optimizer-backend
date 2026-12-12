@@ -168,40 +168,66 @@ class LocationServiceTest {
     @Nested
     class GetAll {
 
+        private final Pageable pageable = PageRequest.of(0, 10);
+        private final Location entity = LocationTestData.entityBuilder().id(1L).build();
+        private final LocationResponse response = LocationTestData.response();
+        private final Page<Location> page = new PageImpl<>(List.of(entity), pageable, 1);
+        private final LocationType type = LocationType.RECEIVING;
+
         @ParameterizedTest(name = "[{index}] query = ''{0}''")
         @NullAndEmptySource
         @ValueSource(strings = {"   ", "\t"})
-        void shouldReturnAllActiveWhenQueryIsNullOrBlank(String query) {
-            Pageable pageable = PageRequest.of(0, 10);
-            Location entity = LocationTestData.entityBuilder().id(1L).build();
-            LocationResponse response = LocationTestData.response();
-            Page<Location> page = new PageImpl<>(List.of(entity), pageable, 1);
-
+        void shouldReturnAllActiveWhenNoFiltersProvided(String query) {
             when(locationRepository.findAllByIsActiveTrue(pageable)).thenReturn(page);
             when(locationMapper.toResponseDto(entity)).thenReturn(response);
 
-            Page<LocationResponse> result = locationService.getAll(query, pageable);
+            Page<LocationResponse> result = locationService.getAll(null, query, pageable);
 
             assertThat(result.getContent()).containsExactly(response);
             verify(locationRepository).findAllByIsActiveTrue(pageable);
             verify(locationRepository, never()).searchActive(anyString(), any(Pageable.class));
+            verify(locationRepository, never()).findAllByTypeAndIsActiveTrue(any(), any());
         }
 
         @Test
-        void shouldSearchWhenQueryIsProvided() {
-            Pageable pageable = PageRequest.of(0, 10);
-            Location entity = LocationTestData.entityBuilder().id(1L).build();
-            LocationResponse response = LocationTestData.response();
-            Page<Location> page = new PageImpl<>(List.of(entity), pageable, 1);
-
+        void shouldSearchWhenOnlyQueryProvided() {
             when(locationRepository.searchActive("recv", pageable)).thenReturn(page);
             when(locationMapper.toResponseDto(entity)).thenReturn(response);
 
-            Page<LocationResponse> result = locationService.getAll("recv", pageable);
+            Page<LocationResponse> result = locationService.getAll(null, "recv", pageable);
 
             assertThat(result.getContent()).containsExactly(response);
             verify(locationRepository).searchActive("recv", pageable);
             verify(locationRepository, never()).findAllByIsActiveTrue(any(Pageable.class));
+            verify(locationRepository, never()).searchActiveByType(any(), anyString(), any());
+        }
+
+        @ParameterizedTest(name = "[{index}] query = ''{0}''")
+        @NullAndEmptySource
+        @ValueSource(strings = {"   ", "\t"})
+        void shouldFilterByTypeWhenOnlyTypeProvided(String query) {
+            when(locationRepository.findAllByTypeAndIsActiveTrue(type, pageable)).thenReturn(page);
+            when(locationMapper.toResponseDto(entity)).thenReturn(response);
+
+            Page<LocationResponse> result = locationService.getAll(type, query, pageable);
+
+            assertThat(result.getContent()).containsExactly(response);
+            verify(locationRepository).findAllByTypeAndIsActiveTrue(type, pageable);
+            verify(locationRepository, never()).searchActive(anyString(), any(Pageable.class));
+            verify(locationRepository, never()).findAllByIsActiveTrue(any(Pageable.class));
+        }
+
+        @Test
+        void shouldSearchWithinTypeWhenBothTypeAndQueryProvided() {
+            when(locationRepository.searchActiveByType(type, "recv", pageable)).thenReturn(page);
+            when(locationMapper.toResponseDto(entity)).thenReturn(response);
+
+            Page<LocationResponse> result = locationService.getAll(type, "recv", pageable);
+
+            assertThat(result.getContent()).containsExactly(response);
+            verify(locationRepository).searchActiveByType(type, "recv", pageable);
+            verify(locationRepository, never()).searchActive(anyString(), any(Pageable.class));
+            verify(locationRepository, never()).findAllByTypeAndIsActiveTrue(any(), any());
         }
     }
 

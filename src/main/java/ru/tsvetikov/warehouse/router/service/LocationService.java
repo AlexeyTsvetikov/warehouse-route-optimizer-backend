@@ -78,12 +78,23 @@ public class LocationService {
     }
 
     @Transactional(readOnly = true)
-    public Page<LocationResponse> getAll(String query, Pageable pageable) {
-        Page<Location> page = (query == null || query.isBlank())
-                ? locationRepository.findAllByIsActiveTrue(pageable)
-                : locationRepository.searchActive(query.trim(), pageable);
+    public Page<LocationResponse> getAll(LocationType type, String query, Pageable pageable) {
+        boolean hasType = type != null;
+        boolean hasQuery = query != null && !query.isBlank();
+
+        Page<Location> page;
+        if (hasType && hasQuery) {
+            page = locationRepository.searchActiveByType(type, query.trim(), pageable);
+        } else if (hasType) {
+            page = locationRepository.findAllByTypeAndIsActiveTrue(type, pageable);
+        } else if (hasQuery) {
+            page = locationRepository.searchActive(query.trim(), pageable);
+        } else {
+            page = locationRepository.findAllByIsActiveTrue(pageable);
+        }
+
         return page.map(locationMapper::toResponseDto);
-    }
+    }   
 
     @Transactional
     public LocationResponse replace(Long id, LocationRequest request) {
